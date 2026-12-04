@@ -3961,12 +3961,14 @@ Every wait, retry, and removal is printed to stderr, and a successful recovery a
 
 The shared staleness proof lives in `bin/fm-lock-lib.sh`, which both `fm-teardown.sh` and `fm-fleet-sync.sh` use.
 
-## Wiki update (config/wiki-path)
+## Wiki update (config/wiki-path.local)
 
-The optional local, gitignored `config/wiki-path` holds one line: the absolute path to the
+The optional device-local, gitignored `config/wiki-path.local` holds one line: the absolute path to the
 primary local checkout of `my-wiki` (`https://github.com/AQuoc98/my-wiki`), the captain's shared
 project-knowledge repository. It has no default and is set either by the captain directly or by
 the `wiki-update` skill the first time it asks for the path and the captain agrees to save it.
+Its `.local` suffix means `bin/fm-sync.sh` never syncs it (see "Device-local files" below), since
+each device's own clone of `my-wiki` lives at its own absolute path.
 
 This is the only project firstmate directly writes to outside the hard rule 1 exception's
 in-the-moment case: the `wiki-update` skill treats the captain's own "update wiki for task
@@ -3975,9 +3977,10 @@ record (and its folder's `index.md`) the command names. It is never a standing g
 anything else in `my-wiki`, and it does not extend to any other project.
 
 See the [`wiki-update` skill](../.agents/skills/wiki-update/SKILL.md) for the full resolution,
-evidence-gathering, and delivery procedure, including why `my-wiki` is edited in its primary
-checkout only (never a worktree) and pushed directly with no PR, matching that repository's own
-maintenance convention.
+evidence-gathering, and delivery procedure, including the live check that the resolved path's own
+`origin` remote actually names `AQuoc98/my-wiki` before anything is read or written, why `my-wiki`
+is edited in its primary checkout only (never a worktree), and why it is pushed directly to `main`
+with no PR, matching that repository's own maintenance convention.
 
 ## Cross-device sync (bin/fm-sync.sh)
 
