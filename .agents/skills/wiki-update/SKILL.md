@@ -37,10 +37,25 @@ absolute path in this order:
    for next time (gitignored and device-local, so a later `fm-sync.sh` pull or push never touches
    it).
 
+**Verify the resolved path before trusting it.** A stale value, a typo, or a path pointing at the
+wrong clone must never silently write into the wrong repository. Run:
+
+```sh
+git -C <wiki-path> remote get-url origin
+```
+
+Normalize the result (strip a trailing `.git`, accept `https://github.com/...`,
+`git@github.com:...`, or `ssh://git@github.com/...` forms) and confirm it names exactly
+`AQuoc98/my-wiki` on `github.com`. If the remote is unreadable, missing, or names any other
+repository, **stop** - do not read or write anything under that path - and report the mismatch to
+the captain instead of guessing which directory was meant.
+
 Before editing, `git -C <wiki-path> fetch origin && git -C <wiki-path> status --short --branch`.
-Require a clean working tree on the default branch with no local-only commits ahead of `origin`;
-if dirty, diverged, or mid-merge, stop and report it rather than overwriting another writer's
-pending work. Fast-forward to `origin`'s tip before composing the edit.
+Require a clean working tree on `main`, with no local-only commits ahead of `origin/main`; if
+dirty, on another branch, diverged, or mid-merge, stop and report it rather than overwriting
+another writer's pending work. Fast-forward to `origin/main`'s tip before composing the edit.
+The push in step 5 always targets `main` - `my-wiki`'s one shared branch
+(<https://github.com/AQuoc98/my-wiki/tree/main>) - never a feature branch or a fork.
 
 ## 2. Resolve the ticket to a folder
 
@@ -106,13 +121,15 @@ matching that index's existing list style - update it in place, do not restructu
    `docs(<ticket-id-or-project>): record <short outcome>` - lowercase, imperative, no trailing
    period. This is `my-wiki`'s own convention, distinct from firstmate's own
    `<type>(<id>): <message>` convention for firstmate's own repo.
-4. Push directly to `origin`'s default branch - no branch, no PR, matching my-wiki's own
-   maintenance workflow. Never force-push.
+4. Push directly to `origin/main` - no branch, no PR, matching `my-wiki`'s own maintenance
+   workflow (<https://github.com/AQuoc98/my-wiki/tree/main>). Never force-push.
 5. Report to the captain: the file(s) changed, the resolved folder, and the pushed commit.
 
 ## Guardrails
 
 - Never create a worktree of `my-wiki`; always use its one primary checkout.
+- Never trust a resolved path whose `origin` remote does not verify as `AQuoc98/my-wiki`; refuse
+  and report the mismatch instead of reading or writing anything there.
 - Never touch files outside the resolved task record and its folder's `index.md`.
 - Never invent a ticket, project mapping, merged PR, or verification that was not actually found;
   ask the captain for whatever is missing instead.
