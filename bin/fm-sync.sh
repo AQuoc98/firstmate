@@ -47,6 +47,14 @@
 #
 # The remote must be a PRIVATE repository: it will hold backlog items,
 # project registry entries, and captain preferences.
+#
+# Device-local exception: a file or directory directly under data/ or config/
+# whose name ends in ".local" (e.g. config/wiki-path.local) holds a value that
+# is correct for this machine only, such as an absolute filesystem path. It is
+# never added, committed, pushed, or checked out by any command below - init,
+# push, and pull all exclude it - so each device keeps its own value and a
+# sync never overwrites one machine's path with another's. Create it once per
+# device; it stays local for good.
 
 set -euo pipefail
 
@@ -63,6 +71,24 @@ ensure_sync_paths() {
   for p in "${SYNC_PATHS[@]}"; do
     mkdir -p "$FM_ROOT/$p"
   done
+}
+
+# device_local_entries: echoes the absolute path of every *.local file or
+# directory under the sync paths, one per line (empty output if none).
+device_local_entries() {
+  local p
+  for p in "${SYNC_PATHS[@]}"; do
+    [ -d "$FM_ROOT/$p" ] || continue
+    find "$FM_ROOT/$p" -mindepth 1 -name '*.local' -print 2>/dev/null
+  done
+}
+
+# unstage_device_local: after a forced "add" of the sync paths, drop any
+# *.local entries back out of the index so they are never part of the commit.
+unstage_device_local() {
+  local -a locals=()
+  mapfile -t locals < <(device_local_entries)
+  [ "${#locals[@]}" -eq 0 ] || sg reset -q -- "${locals[@]}"
 }
 
 usage() {
@@ -102,7 +128,9 @@ cmd_init() {
   if sg rev-parse --verify -q origin/main >/dev/null 2>&1; then
     local conflict=0 p
     for p in "${SYNC_PATHS[@]}"; do
-      if [ -e "$FM_ROOT/$p" ] && [ -n "$(find "$FM_ROOT/$p" -mindepth 1 -print -quit 2>/dev/null)" ]; then
+      # *.local entries are device-specific and never came from a sync, so
+      # their mere presence is not a conflict with origin/main's history.
+      if [ -e "$FM_ROOT/$p" ] && [ -n "$(find "$FM_ROOT/$p" -mindepth 1 \( -name '*.local' -prune \) -o -print -quit 2>/dev/null)" ]; then
         echo "error: fm-sync.sh init: $p already has local content and origin/main already has history; resolve manually with: git --git-dir=$SYNC_GIT_DIR --work-tree=$FM_ROOT <command>" >&2
         conflict=1
       fi
@@ -122,6 +150,7 @@ cmd_init() {
     echo "fm-sync.sh: pulled existing data/config from $url"
   else
     sg add -f -- "${SYNC_PATHS[@]}"
+    unstage_device_local
     if sg diff --cached --quiet; then
       sg commit -q --allow-empty -m "sync: initial"
     else
@@ -155,6 +184,7 @@ cmd_push() {
   fi
 
   sg add -f -- "${SYNC_PATHS[@]}"
+  unstage_device_local
   if sg diff --cached --quiet; then
     echo "fm-sync.sh push: nothing changed in data/config"
     return 0
