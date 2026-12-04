@@ -3978,3 +3978,18 @@ See the [`wiki-update` skill](../.agents/skills/wiki-update/SKILL.md) for the fu
 evidence-gathering, and delivery procedure, including why `my-wiki` is edited in its primary
 checkout only (never a worktree) and pushed directly with no PR, matching that repository's own
 maintenance convention.
+
+## Cross-device sync (bin/fm-sync.sh)
+
+[`bin/fm-sync.sh`](../bin/fm-sync.sh) syncs this home's private `data/` and `config/` directories across machines through a dedicated private git repository, independent of this repo's own `.git`.
+`.env` and `state/` are never touched: `.env` holds credentials and `state/` holds machine-specific locks, PIDs, and sockets that mean nothing on another machine.
+
+Mechanics: a second, independent bare git directory `.fm-sync.git` lives at the repo root (gitignored, so the main checkout never sees it), and every operation against it passes an explicit `--work-tree` pointing at the main repo root - the common "bare repo dotfiles manager" pattern.
+The main repo's own `.git` is never touched.
+
+Run `bin/fm-sync.sh init <git-url>` once per machine against a **private** repository you create (it will hold backlog items, project registry entries, and captain preferences).
+The first machine pushes whatever `data/`/`config/` already exist locally; a later machine with no local content pulls them instead, and refuses rather than overwriting if that machine already has its own unsynced content.
+After that, `bin/fm-sync.sh push` and `bin/fm-sync.sh pull` move changes between machines: `push` refuses when the local branch is behind origin (pull first), and `pull` refuses on uncommitted local changes or genuine divergence rather than attempting an automatic merge of captain-private records - either case is reported with the raw git command to resolve it by hand.
+`bin/fm-sync.sh status` reports local changes plus how far ahead/behind origin the machine is.
+
+This is a captain-run tool: firstmate does not invoke it on its own initiative, and syncing stays a deliberate, explicit action on each machine.
