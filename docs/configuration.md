@@ -3984,6 +3984,17 @@ maintenance convention.
 [`bin/fm-sync.sh`](../bin/fm-sync.sh) syncs this home's private `data/` and `config/` directories across machines through a dedicated private git repository, independent of this repo's own `.git`.
 `.env` and `state/` are never touched: `.env` holds credentials and `state/` holds machine-specific locks, PIDs, and sockets that mean nothing on another machine.
 
+### Command cheatsheet
+
+```sh
+bin/fm-sync.sh init <private-git-url>   # once per machine: pushes existing data/config on the first machine, pulls existing data/config on a later one
+bin/fm-sync.sh status                    # local changes plus how far ahead/behind origin this machine is
+bin/fm-sync.sh push                      # commit (if anything changed) and push data/config; refuses when behind origin
+bin/fm-sync.sh push -m "<message>"       # same, with a custom commit message instead of the default timestamp
+bin/fm-sync.sh pull                      # fetch and fast-forward only; refuses on uncommitted local changes or real divergence
+bin/fm-sync.sh --help                    # usage summary
+```
+
 Mechanics: a second, independent bare git directory `.fm-sync.git` lives at the repo root (gitignored, so the main checkout never sees it), and every operation against it passes an explicit `--work-tree` pointing at the main repo root - the common "bare repo dotfiles manager" pattern.
 The main repo's own `.git` is never touched.
 
