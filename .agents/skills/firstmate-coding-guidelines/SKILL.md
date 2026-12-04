@@ -131,3 +131,15 @@ Firstmate PR #3644 demonstrated the cost: pinning a 75-162-script walk took 32.7
 - A maintainer-verification record under `docs/verification/` records active empirical facts, not assumptions or task chronology.
 - Include the date, version, exact commands run, and exact output needed to support the current guarantee.
 - Keep incident chronology and delivery evidence in private task reports or PR evidence unless a concise rationale is required to maintain a current safety boundary.
+
+## Branch and commit convention for this repo
+
+Adapted from `AQuoc98/ai-management`'s `.agents/skills/commit-to-push/references/git-conventions.md`, applied here whenever firstmate itself directly edits this repo (the hard rule 1 concrete-approval exception). It does not change what a dispatched ship does on another project.
+
+- Branch name: `<type>/<id-or-feature-name>` - e.g. `feat/skills`.
+  Types: `feat`, `fix`, `refactor`, `perf`, `style`, `test`, `docs`, `build`, `ops`, `chore`.
+  Use the firstmate backlog task id when one exists; otherwise a meaningful lowercase kebab-case feature name.
+  Never invent a task id or silently rename a published branch.
+- Commit subject: `<type>(<id-or-feature-name>): <imperative lowercase message>` - e.g. `feat(skills): add mattpocock engineering skills and karpathy implementation discipline`.
+  Concise and specific, imperative mood, lowercase, no trailing period.
+  Add a body when useful and a `BREAKING CHANGE:` footer when applicable.
