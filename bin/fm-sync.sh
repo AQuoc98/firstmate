@@ -13,7 +13,12 @@
 # never touched - .env holds credentials and state/ holds machine-specific
 # locks, PIDs, and sockets that mean nothing on another machine. Every git
 # operation below passes an explicit "-- data config" pathspec so a future
-# edit cannot silently widen it to a blanket "git add -A".
+# edit cannot silently widen it to a blanket "git add -A". "git add" against
+# the sync history still consults this repo's own .gitignore (gitignore is a
+# work-tree convention, not tied to which --git-dir is active), which lists
+# "data/" and "config/" as ignored for the main repo's own history - exactly
+# why they need this separate one - so every add below passes "-f" to add
+# them to the sync history regardless.
 #
 # Mechanics: a second, independent BARE git directory ".fm-sync.git" lives at
 # the repo root (added to this repo's own .gitignore, so the main checkout
@@ -116,7 +121,7 @@ cmd_init() {
     sg branch -q --set-upstream-to=origin/main main
     echo "fm-sync.sh: pulled existing data/config from $url"
   else
-    sg add -- "${SYNC_PATHS[@]}"
+    sg add -f -- "${SYNC_PATHS[@]}"
     if sg diff --cached --quiet; then
       sg commit -q --allow-empty -m "sync: initial"
     else
@@ -149,7 +154,7 @@ cmd_push() {
     fi
   fi
 
-  sg add -- "${SYNC_PATHS[@]}"
+  sg add -f -- "${SYNC_PATHS[@]}"
   if sg diff --cached --quiet; then
     echo "fm-sync.sh push: nothing changed in data/config"
     return 0

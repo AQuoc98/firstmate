@@ -19,9 +19,18 @@ remote_at() { printf 'file://%s\n' "$1"; }
 
 seed_machine() {  # <machine-dir> <captain.md content>
   mkdir -p "$1/data" "$1/config" "$1/state" "$1/bin"
+  printf 'data/\nconfig/\nstate/\n.env\n' > "$1/.gitignore"
   printf '%s\n' "$2" > "$1/data/captain.md"
   printf 'secret-env-should-never-sync\n' > "$1/.env"
   printf 'secret-state-should-never-sync\n' > "$1/state/junk"
+}
+
+# A fresh machine that has cloned the main repo but never run fm-sync.sh
+# before: it already carries the tracked .gitignore excluding data/config/
+# state/.env, but has no content under any of them yet.
+seed_fresh_machine() {  # <machine-dir>
+  mkdir -p "$1"
+  printf 'data/\nconfig/\nstate/\n.env\n' > "$1/.gitignore"
 }
 
 test_init_first_machine_pushes_existing_content() {
@@ -42,7 +51,7 @@ test_init_second_machine_pulls_existing_content() {
   seed_machine "$a" "captain prefs A"
   FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
 
-  mkdir -p "$b"
+  seed_fresh_machine "$b"
   FM_ROOT_OVERRIDE="$b" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null ||
     fail "init on a fresh machine against an already-seeded remote should pull, not fail"
   [ -f "$b/data/captain.md" ] || fail "init should check out data/ from the remote on a fresh machine"
@@ -71,7 +80,7 @@ test_push_pull_roundtrip() {
   git init -q --bare -b main "$remote"
   seed_machine "$a" "captain prefs A"
   FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
-  mkdir -p "$b"
+  seed_fresh_machine "$b"
   FM_ROOT_OVERRIDE="$b" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine B failed"
 
   printf 'captain prefs A, edited on B\n' > "$b/data/captain.md"
@@ -119,7 +128,7 @@ test_push_refuses_when_behind() {
   git init -q --bare -b main "$remote"
   seed_machine "$a" "captain prefs A"
   FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
-  mkdir -p "$b"
+  seed_fresh_machine "$b"
   FM_ROOT_OVERRIDE="$b" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine B failed"
 
   printf 'edited on B first\n' > "$b/data/captain.md"
