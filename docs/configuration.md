@@ -3984,6 +3984,17 @@ maintenance convention.
 [`bin/fm-sync.sh`](../bin/fm-sync.sh) syncs this home's private `data/` and `config/` directories across machines through a dedicated private git repository, independent of this repo's own `.git`.
 `.env` and `state/` are never touched: `.env` holds credentials and `state/` holds machine-specific locks, PIDs, and sockets that mean nothing on another machine.
 
+### Command cheatsheet
+
+```sh
+bin/fm-sync.sh init <private-git-url>   # once per machine: pushes existing data/config on the first machine, pulls existing data/config on a later one
+bin/fm-sync.sh status                    # local changes plus how far ahead/behind origin this machine is
+bin/fm-sync.sh push                      # commit (if anything changed) and push data/config; refuses when behind origin
+bin/fm-sync.sh push -m "<message>"       # same, with a custom commit message instead of the default timestamp
+bin/fm-sync.sh pull                      # fetch and fast-forward only; refuses on uncommitted local changes or real divergence
+bin/fm-sync.sh --help                    # usage summary
+```
+
 Mechanics: a second, independent bare git directory `.fm-sync.git` lives at the repo root (gitignored, so the main checkout never sees it), and every operation against it passes an explicit `--work-tree` pointing at the main repo root - the common "bare repo dotfiles manager" pattern.
 The main repo's own `.git` is never touched.
 
@@ -3993,3 +4004,16 @@ After that, `bin/fm-sync.sh push` and `bin/fm-sync.sh pull` move changes between
 `bin/fm-sync.sh status` reports local changes plus how far ahead/behind origin the machine is.
 
 This is a captain-run tool: firstmate does not invoke it on its own initiative, and syncing stays a deliberate, explicit action on each machine.
+
+### Setting up a new device
+
+Clone this repo as usual (`git clone git@github.com:<owner>/firstmate.git`, or your fork's URL), then run `bin/fm-sync.sh init <same private git-url>` from inside it.
+Since that private repository already has history after the first device, this pulls the existing `data/`/`config/` instead of pushing, refusing rather than overwriting if the new device already has its own unsynced content under either path.
+Re-authenticate `gh` (`gh auth login`) and reinstall any tool the session-start bootstrap reports `MISSING` on this device; none of that travels with git, on either repository.
+A project the pulled `data/projects.md` references, or a path a pulled `config/` file names (such as `config/wiki-path`), still needs its own separate clone on this device, and `config/wiki-path` may need editing if this device's clone lives at a different absolute path.
+
+### Day-to-day across devices
+
+Before starting work on a device, bring both repositories up to date: `git pull --ff-only origin <branch>` in this checkout for shared skills, docs, and scripts, and `bin/fm-sync.sh pull` for this device's private `data/`/`config/`.
+After a session that changed captain preferences, the backlog, or other synced state, run `bin/fm-sync.sh push` before switching devices so the next one has it.
+Nothing reminds you to do either automatically: syncing stays an explicit, captain-run step on each device, by design, so private state never moves without you asking.
