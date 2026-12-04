@@ -3960,3 +3960,21 @@ A live lock, a missing `lsof`, any failed check, or any other fetch failure keep
 Every wait, retry, and removal is printed to stderr, and a successful recovery also prints one `recovered:` summary line to stdout so a session-start refresh - which discards fleet-sync stderr and relays only stdout - still surfaces it.
 
 The shared staleness proof lives in `bin/fm-lock-lib.sh`, which both `fm-teardown.sh` and `fm-fleet-sync.sh` use.
+
+## Wiki update (config/wiki-path)
+
+The optional local, gitignored `config/wiki-path` holds one line: the absolute path to the
+primary local checkout of `my-wiki` (`https://github.com/AQuoc98/my-wiki`), the captain's shared
+project-knowledge repository. It has no default and is set either by the captain directly or by
+the `wiki-update` skill the first time it asks for the path and the captain agrees to save it.
+
+This is the only project firstmate directly writes to outside the hard rule 1 exception's
+in-the-moment case: the `wiki-update` skill treats the captain's own "update wiki for task
+`<ID>`" instruction as that concrete, per-invocation approval, scoped to exactly the one task
+record (and its folder's `index.md`) the command names. It is never a standing grant to edit
+anything else in `my-wiki`, and it does not extend to any other project.
+
+See the [`wiki-update` skill](../.agents/skills/wiki-update/SKILL.md) for the full resolution,
+evidence-gathering, and delivery procedure, including why `my-wiki` is edited in its primary
+checkout only (never a worktree) and pushed directly with no PR, matching that repository's own
+maintenance convention.

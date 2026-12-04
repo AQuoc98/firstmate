@@ -855,6 +855,10 @@ $SHARED_NO_CD_RULE
 
 $WAIT_BLOCK$INBOX_SECTION
 
+# Implementation discipline
+Before implementing, load the \`implementation-discipline\` skill and apply it throughout: state assumptions rather than guessing, keep the change to the minimum the task asks for, touch only what the task requires, and state verifiable success criteria up front.
+If the \`implementation-discipline\` skill name does not resolve in this session, read \`$FM_ROOT/.agents/skills/implementation-discipline/SKILL.md\` instead.
+
 # Project memory
 A project's \`AGENTS.md\` or \`CLAUDE.md\` is loaded into every agent session in that project, so edit it only to correct information that is factually wrong - including information your own change made wrong - and never to add knowledge because it is missing.
 A correction edits only the wrong text: do not run \`$FM_ROOT/bin/fm-ensure-agents-md.sh\`, create either file, or add sections, headings, or pointers alongside it.
