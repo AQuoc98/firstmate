@@ -30,9 +30,12 @@ other project, without the captain separately and explicitly approving that too.
 `my-wiki`'s own README requires edits in its primary checkout only, never a worktree. Resolve the
 absolute path in this order:
 
-1. `config/wiki-path` (one line, the absolute path), if present.
-2. If absent, ask the captain once for the path and offer to save it to `config/wiki-path` for
-   next time (gitignored, local to this home).
+1. `config/wiki-path.local` (one line, the absolute path), if present. This file is device-local
+   by `fm-sync.sh`'s own convention (`docs/configuration.md` "Cross-device sync") and is never
+   synced, so each device keeps its own value.
+2. If absent, ask the captain once for the path and offer to save it to `config/wiki-path.local`
+   for next time (gitignored and device-local, so a later `fm-sync.sh` pull or push never touches
+   it).
 
 Before editing, `git -C <wiki-path> fetch origin && git -C <wiki-path> status --short --branch`.
 Require a clean working tree on the default branch with no local-only commits ahead of `origin`;

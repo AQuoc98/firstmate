@@ -4005,12 +4005,17 @@ After that, `bin/fm-sync.sh push` and `bin/fm-sync.sh pull` move changes between
 
 This is a captain-run tool: firstmate does not invoke it on its own initiative, and syncing stays a deliberate, explicit action on each machine.
 
+### Device-local files
+
+A file or directory directly under `data/` or `config/` whose name ends in `.local` (e.g. `config/wiki-path.local`) holds a value that is only correct on this one machine, such as an absolute filesystem path. `fm-sync.sh` never adds, commits, pushes, or checks out a `.local` entry - `init`, `push`, and `pull` all exclude it - so each device keeps its own value and a sync never overwrites one machine's path with another's. Create the file once per device with that device's own value; it stays local for good and a pre-existing one never blocks `init`.
+
 ### Setting up a new device
 
 Clone this repo as usual (`git clone git@github.com:<owner>/firstmate.git`, or your fork's URL), then run `bin/fm-sync.sh init <same private git-url>` from inside it.
-Since that private repository already has history after the first device, this pulls the existing `data/`/`config/` instead of pushing, refusing rather than overwriting if the new device already has its own unsynced content under either path.
+Since that private repository already has history after the first device, this pulls the existing `data/`/`config/` instead of pushing, refusing rather than overwriting if the new device already has its own unsynced non-`.local` content under either path.
 Re-authenticate `gh` (`gh auth login`) and reinstall any tool the session-start bootstrap reports `MISSING` on this device; none of that travels with git, on either repository.
-A project the pulled `data/projects.md` references, or a path a pulled `config/` file names (such as `config/wiki-path`), still needs its own separate clone on this device, and `config/wiki-path` may need editing if this device's clone lives at a different absolute path.
+A project the pulled `data/projects.md` references still needs its own separate clone on this device.
+Create this device's own `config/wiki-path.local` (and any other device-local file a pulled `config/` references) pointing at this device's own absolute path; see "Device-local files" above.
 
 ### Day-to-day across devices
 

@@ -141,6 +141,61 @@ test_push_refuses_when_behind() {
   pass "fm-sync.sh push: refuses rather than pushing when local is behind origin"
 }
 
+test_device_local_entries_never_enter_sync_history() {
+  local remote="$TMP_ROOT/t9-remote.git" a="$TMP_ROOT/t9-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  printf '/mnt/c/a/my-wiki\n' > "$a/config/wiki-path.local"
+  mkdir -p "$a/data/secrets.local"
+  printf 'machine-only\n' > "$a/data/secrets.local/token"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null ||
+    fail "setup: init on machine A with device-local entries failed"
+  local tracked
+  tracked=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" ls-tree -r --name-only HEAD)
+  case "$tracked" in
+    *.local*) fail "a *.local file or directory must never enter the sync history: $tracked" ;;
+  esac
+  [ -f "$a/config/wiki-path.local" ] || fail "init must leave the device-local file on disk"
+  pass "fm-sync.sh init: *.local files and directories never enter the sync history"
+}
+
+test_device_local_file_does_not_block_init_pull() {
+  local remote="$TMP_ROOT/t10-remote.git" a="$TMP_ROOT/t10-a" b="$TMP_ROOT/t10-b"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
+
+  seed_fresh_machine "$b"
+  mkdir -p "$b/config"
+  printf '/Users/ken/my-wiki\n' > "$b/config/wiki-path.local"
+  FM_ROOT_OVERRIDE="$b" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null ||
+    fail "a pre-existing *.local file must not make init treat config/ as conflicting local content"
+  [ "$(cat "$b/data/captain.md")" = "captain prefs A" ] ||
+    fail "init should still pull the remote's content alongside a pre-existing device-local file"
+  [ "$(cat "$b/config/wiki-path.local")" = "/Users/ken/my-wiki" ] ||
+    fail "init must leave machine B's own device-local file untouched"
+  pass "fm-sync.sh init: a pre-existing *.local file does not block pulling from an already-seeded remote"
+}
+
+test_push_ignores_device_local_changes() {
+  local remote="$TMP_ROOT/t11-remote.git" a="$TMP_ROOT/t11-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
+
+  printf '/mnt/c/a/my-wiki\n' > "$a/config/wiki-path.local"
+  local out
+  out=$(FM_ROOT_OVERRIDE="$a" bash "$SYNC" push 2>&1) ||
+    fail "push must succeed even when only a device-local file changed"
+  assert_contains "$out" "nothing changed" "a device-local-only edit should push as a no-op"
+  local tracked
+  tracked=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" ls-tree -r --name-only HEAD)
+  case "$tracked" in
+    *.local*) fail "push must never commit a *.local file: $tracked" ;;
+  esac
+  pass "fm-sync.sh push: a device-local-only change stays uncommitted and unpushed"
+}
+
 test_pull_refuses_on_uncommitted_local_changes() {
   local remote="$TMP_ROOT/t8-remote.git" a="$TMP_ROOT/t8-a"
   git init -q --bare -b main "$remote"
@@ -164,4 +219,7 @@ fm_test_run \
   test_never_touches_env_or_state \
   test_push_nothing_changed_is_a_noop \
   test_push_refuses_when_behind \
+  test_device_local_entries_never_enter_sync_history \
+  test_device_local_file_does_not_block_init_pull \
+  test_push_ignores_device_local_changes \
   test_pull_refuses_on_uncommitted_local_changes
