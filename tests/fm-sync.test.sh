@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Behavior tests for bin/fm-sync.sh: syncing a home's private data/ and
+# config/ directories across machines through a dedicated private git
+# history, independent of this repo's own .git.
+#
+# Every fixture below runs against a throwaway "remote" bare repo and one or
+# more throwaway "machine" directories under the test's own tmproot, never
+# against this checkout's real data/config/.git.
+set -u
+
+# shellcheck source=tests/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+SYNC="$ROOT/bin/fm-sync.sh"
+TMP_ROOT=$(fm_test_tmproot fm-sync)
+fm_git_identity
+
+remote_at() { printf 'file://%s\n' "$1"; }
+
+seed_machine() {  # <machine-dir> <captain.md content>
+  mkdir -p "$1/data" "$1/config" "$1/state" "$1/bin"
+  printf '%s\n' "$2" > "$1/data/captain.md"
+  printf 'secret-env-should-never-sync\n' > "$1/.env"
+  printf 'secret-state-should-never-sync\n' > "$1/state/junk"
+}
+
+test_init_first_machine_pushes_existing_content() {
+  local remote="$TMP_ROOT/t1-remote.git" a="$TMP_ROOT/t1-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null ||
+    fail "init on a fresh machine with existing data/config should push, not fail"
+  [ -d "$a/.fm-sync.git" ] || fail "init should create .fm-sync.git in the machine root"
+  git --git-dir="$remote" rev-parse --verify -q refs/heads/main >/dev/null 2>&1 ||
+    fail "init should push an initial commit to the remote's main branch"
+  pass "fm-sync.sh init: first machine with existing data/config pushes an initial commit"
+}
+
+test_init_second_machine_pulls_existing_content() {
+  local remote="$TMP_ROOT/t2-remote.git" a="$TMP_ROOT/t2-a" b="$TMP_ROOT/t2-b"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
+
+  mkdir -p "$b"
+  FM_ROOT_OVERRIDE="$b" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null ||
+    fail "init on a fresh machine against an already-seeded remote should pull, not fail"
+  [ -f "$b/data/captain.md" ] || fail "init should check out data/ from the remote on a fresh machine"
+  [ "$(cat "$b/data/captain.md")" = "captain prefs A" ] || fail "pulled content should match the remote's committed content"
+  [ ! -e "$b/.env" ] || fail "init must never create .env from the sync history"
+  pass "fm-sync.sh init: second machine with no local data/config pulls existing content"
+}
+
+test_init_refuses_on_local_conflict() {
+  local remote="$TMP_ROOT/t3-remote.git" a="$TMP_ROOT/t3-a" b="$TMP_ROOT/t3-b"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
+
+  seed_machine "$b" "captain prefs B, never synced yet"
+  if FM_ROOT_OVERRIDE="$b" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null 2>&1; then
+    fail "init must refuse rather than silently overwrite a machine's own pre-existing data/config"
+  fi
+  [ "$(cat "$b/data/captain.md")" = "captain prefs B, never synced yet" ] ||
+    fail "a refused init must leave the local content untouched"
+  pass "fm-sync.sh init: refuses rather than overwriting when local data/config already has unsynced content"
+}
+
+test_push_pull_roundtrip() {
+  local remote="$TMP_ROOT/t4-remote.git" a="$TMP_ROOT/t4-a" b="$TMP_ROOT/t4-b"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
+  mkdir -p "$b"
+  FM_ROOT_OVERRIDE="$b" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine B failed"
+
+  printf 'captain prefs A, edited on B\n' > "$b/data/captain.md"
+  FM_ROOT_OVERRIDE="$b" bash "$SYNC" push -m "sync: test edit" >/dev/null ||
+    fail "push should succeed when local is a clean fast-forward ahead of origin"
+
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" pull >/dev/null ||
+    fail "pull should fast-forward cleanly when origin has moved ahead"
+  [ "$(cat "$a/data/captain.md")" = "captain prefs A, edited on B" ] ||
+    fail "pull should bring the other machine's pushed edit into the local working tree"
+  pass "fm-sync.sh push/pull: an edit on one machine round-trips to another via the shared remote"
+}
+
+test_never_touches_env_or_state() {
+  local remote="$TMP_ROOT/t5-remote.git" a="$TMP_ROOT/t5-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
+  local tracked
+  tracked=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" ls-tree -r --name-only HEAD)
+  case "$tracked" in
+    *.env*) fail ".env must never be tracked by the sync history" ;;
+  esac
+  case "$tracked" in
+    *state/*) fail "state/ must never be tracked by the sync history" ;;
+  esac
+  pass "fm-sync.sh: the sync history never tracks .env or state/"
+}
+
+test_push_nothing_changed_is_a_noop() {
+  local remote="$TMP_ROOT/t6-remote.git" a="$TMP_ROOT/t6-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
+  local before after
+  before=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" rev-parse HEAD)
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" push >/dev/null || fail "push with nothing changed should still exit 0"
+  after=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" rev-parse HEAD)
+  [ "$before" = "$after" ] || fail "push with nothing changed must not create an empty commit"
+  pass "fm-sync.sh push: a no-op push creates no empty commit"
+}
+
+test_push_refuses_when_behind() {
+  local remote="$TMP_ROOT/t7-remote.git" a="$TMP_ROOT/t7-a" b="$TMP_ROOT/t7-b"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
+  mkdir -p "$b"
+  FM_ROOT_OVERRIDE="$b" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine B failed"
+
+  printf 'edited on B first\n' > "$b/data/captain.md"
+  FM_ROOT_OVERRIDE="$b" bash "$SYNC" push -m "sync: from B" >/dev/null || fail "setup: push from machine B failed"
+
+  printf 'edited on A, unaware of B\n' > "$a/data/captain.md"
+  if FM_ROOT_OVERRIDE="$a" bash "$SYNC" push -m "sync: from A" >/dev/null 2>&1; then
+    fail "push must refuse when the local branch is behind origin/main"
+  fi
+  pass "fm-sync.sh push: refuses rather than pushing when local is behind origin"
+}
+
+test_pull_refuses_on_uncommitted_local_changes() {
+  local remote="$TMP_ROOT/t8-remote.git" a="$TMP_ROOT/t8-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init on machine A failed"
+
+  printf 'uncommitted local edit\n' > "$a/data/captain.md"
+  if FM_ROOT_OVERRIDE="$a" bash "$SYNC" pull >/dev/null 2>&1; then
+    fail "pull must refuse rather than discarding an uncommitted local edit"
+  fi
+  [ "$(cat "$a/data/captain.md")" = "uncommitted local edit" ] ||
+    fail "a refused pull must leave the uncommitted local edit untouched"
+  pass "fm-sync.sh pull: refuses rather than discarding uncommitted local changes"
+}
+
+fm_test_run \
+  test_init_first_machine_pushes_existing_content \
+  test_init_second_machine_pulls_existing_content \
+  test_init_refuses_on_local_conflict \
+  test_push_pull_roundtrip \
+  test_never_touches_env_or_state \
+  test_push_nothing_changed_is_a_noop \
+  test_push_refuses_when_behind \
+  test_pull_refuses_on_uncommitted_local_changes
