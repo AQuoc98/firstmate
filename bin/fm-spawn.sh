@@ -6673,6 +6673,16 @@ BUSY_GEN=
     fi
     ;;
   esac
+  # When this launch does not arm a busy-state generation (e.g. agy, codex,
+  # grok, rovo, muse, cursor, kimi, or raw launch), retire any leftover
+  # busy-state record from a prior armed harness so fm_busy_classify does not
+  # reject the new launch with unknown source-mismatch.
+  if [ -z "$BUSY_GEN" ] && { [ -e "$STATE_REAL/$ID.busy-gen" ] || [ -e "$STATE_REAL/$ID.busy-state" ]; }; then
+    "$FM_ROOT/bin/fm-busy-event.sh" retire "$STATE_REAL" "$ID" --current-gen || {
+      echo "error: failed to retire the earlier busy-state contract for $ID" >&2
+      exit 1
+    }
+  fi
   case "$WIRING_HARNESS" in
   claude*)
     # Semantic busy-state hooks (bin/fm-busy-lib.sh): UserPromptSubmit opens
