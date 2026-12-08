@@ -211,6 +211,181 @@ test_pull_refuses_on_uncommitted_local_changes() {
   pass "fm-sync.sh pull: refuses rather than discarding uncommitted local changes"
 }
 
+test_push_excludes_task_artifacts_tws562_scenario() {
+  local remote="$TMP_ROOT/t12-remote.git" a="$TMP_ROOT/t12-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init failed"
+
+  # Task-shaped data that must never enter the sync history: a per-task
+  # directory with a brief and dispatch record, task archives, a backlog,
+  # another project's brief, and the per-device secondmate registry.
+  mkdir -p "$a/data/TWS-562" "$a/data/et-blueprint"
+  printf 'Implement TWS-562 client ticket work\n' > "$a/data/TWS-562/brief.md"
+  printf '{"task":"TWS-562","status":"off","profile":null}\n' > "$a/data/TWS-562/dispatch-resolution.json"
+  printf -- '- [ ] TWS-562 archived task entry\n' > "$a/data/note-archive.md"
+  printf -- '- [ ] example task\n' > "$a/data/backlog.md"
+  printf 'project brief\n' > "$a/data/et-blueprint/brief.md"
+  printf -- '- mate (home: /mnt/c/Users/example/home)\n' > "$a/data/secondmates.md"
+
+  printf 'captain prefs A, edited\n' > "$a/data/captain.md"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" push -m "sync: test edit" >/dev/null ||
+    fail "push of an allowed edit alongside excluded task data should succeed"
+
+  local tracked
+  tracked=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" ls-tree -r --name-only HEAD)
+  case "$tracked" in
+    *TWS-562*) fail "sync history must never track a per-task directory: $tracked" ;;
+  esac
+  case "$tracked" in
+    *note-archive*) fail "sync history must never track the task note archive: $tracked" ;;
+  esac
+  case "$tracked" in
+    *backlog*) fail "sync history must never track the task backlog: $tracked" ;;
+  esac
+  case "$tracked" in
+    *et-blueprint*) fail "sync history must never track per-project briefs: $tracked" ;;
+  esac
+  case "$tracked" in
+    *secondmates*) fail "sync history must never track the per-device secondmate registry: $tracked" ;;
+  esac
+  [ "$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" show HEAD:data/captain.md)" = "captain prefs A, edited" ] ||
+    fail "the allowed captain.md edit should be the content that syncs"
+  [ -f "$a/data/TWS-562/brief.md" ] || fail "excluded task files must stay on disk untouched"
+  [ -f "$a/data/note-archive.md" ] || fail "excluded archive must stay on disk untouched"
+  pass "fm-sync.sh push: task artifacts (TWS-562 scenario) are excluded while allowed edits sync"
+}
+
+test_init_excludes_task_artifacts() {
+  local remote="$TMP_ROOT/t13-remote.git" a="$TMP_ROOT/t13-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  mkdir -p "$a/data/TWS-562"
+  printf 'task brief\n' > "$a/data/TWS-562/brief.md"
+  printf -- '- [ ] task\n' > "$a/data/backlog.md"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null ||
+    fail "first-machine init with excluded task data present should still succeed for allowed files"
+  local tracked
+  tracked=$(git --git-dir="$remote" ls-tree -r --name-only main)
+  case "$tracked" in
+    *TWS-562*) fail "init must never push a per-task directory: $tracked" ;;
+  esac
+  case "$tracked" in
+    *backlog*) fail "init must never push the task backlog: $tracked" ;;
+  esac
+  [ -f "$a/data/TWS-562/brief.md" ] || fail "init must leave excluded task files on disk"
+  pass "fm-sync.sh init: first machine pushes only allowlisted paths, task artifacts stay local"
+}
+
+test_push_rejects_ambiguous_data_file() {
+  local remote="$TMP_ROOT/t14-remote.git" a="$TMP_ROOT/t14-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init failed"
+
+  printf 'mystery content\n' > "$a/data/mystery-new-file.md"
+  printf 'captain prefs A, edited\n' > "$a/data/captain.md"
+  local before after out
+  before=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" rev-parse HEAD)
+  if out=$(FM_ROOT_OVERRIDE="$a" bash "$SYNC" push -m "sync: ambiguous" 2>&1); then
+    fail "push must stop rather than guess at an unclassified data file"
+  fi
+  assert_contains "$out" "data/mystery-new-file.md" "a refused push must name the ambiguous path"
+  after=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" rev-parse HEAD)
+  [ "$before" = "$after" ] || fail "a refused push must not create a commit"
+
+  rm "$a/data/mystery-new-file.md"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" push -m "sync: after classification fix" >/dev/null ||
+    fail "push should succeed once the ambiguous file is removed"
+  pass "fm-sync.sh push: an unclassified top-level data file stops the push and names the path"
+}
+
+test_push_rejects_absolute_path_in_allowed_file() {
+  local remote="$TMP_ROOT/t15-remote.git" a="$TMP_ROOT/t15-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init failed"
+
+  printf 'prefs for /Users/example/device-path\n' > "$a/data/captain.md"
+  local before after out
+  before=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" rev-parse HEAD)
+  if out=$(FM_ROOT_OVERRIDE="$a" bash "$SYNC" push -m "sync: absolute path" 2>&1); then
+    fail "push must reject a device-specific absolute path even in an allowed file"
+  fi
+  assert_contains "$out" "data/captain.md" "a refused push must name the content-blocked path"
+  after=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" rev-parse HEAD)
+  [ "$before" = "$after" ] || fail "a content-blocked push must not create a commit"
+  pass "fm-sync.sh push: a device-specific absolute path in an allowed file stops the push"
+}
+
+test_validate_and_push_reject_manually_staged_forbidden_path() {
+  local remote="$TMP_ROOT/t16-remote.git" a="$TMP_ROOT/t16-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init failed"
+
+  mkdir -p "$a/data/TWS-562"
+  printf 'task brief\n' > "$a/data/TWS-562/brief.md"
+  git --git-dir="$a/.fm-sync.git" --work-tree="$a" add -f -- data/TWS-562/brief.md
+
+  if FM_ROOT_OVERRIDE="$a" bash "$SYNC" validate >/dev/null 2>&1; then
+    fail "validate must reject a manually staged forbidden path"
+  fi
+  if FM_ROOT_OVERRIDE="$a" bash "$SYNC" push -m "sync: bypass attempt" >/dev/null 2>&1; then
+    fail "push must not let a manually staged forbidden path bypass the allowlist"
+  fi
+  local tracked
+  tracked=$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" ls-tree -r --name-only HEAD)
+  case "$tracked" in
+    *TWS-562*) fail "a bypass attempt must never commit a per-task directory: $tracked" ;;
+  esac
+  [ -z "$(git --git-dir="$a/.fm-sync.git" --work-tree="$a" diff --cached --name-only)" ] ||
+    fail "a refused push must unstage the violating path"
+  pass "fm-sync.sh: manually staged task data fails validate and cannot bypass push"
+}
+
+test_tracked_forbidden_deletion_syncs_via_push() {
+  local remote="$TMP_ROOT/t17-remote.git" a="$TMP_ROOT/t17-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init failed"
+
+  # Simulate one legacy commit that predates the allowlist by committing a
+  # task directory with the raw sync git commands and pushing it directly.
+  mkdir -p "$a/data/TWS-562"
+  printf 'legacy task brief\n' > "$a/data/TWS-562/brief.md"
+  git --git-dir="$a/.fm-sync.git" --work-tree="$a" add -f -- data/TWS-562/brief.md
+  git --git-dir="$a/.fm-sync.git" --work-tree="$a" commit -q -m "sync: legacy task data"
+  git --git-dir="$a/.fm-sync.git" --work-tree="$a" push -q origin main
+
+  rm "$a/data/TWS-562/brief.md"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" push -m "sync: remove legacy task data" >/dev/null ||
+    fail "a deletion of a tracked forbidden path should stage and push as cleanup"
+  local tracked
+  tracked=$(git --git-dir="$remote" ls-tree -r --name-only main)
+  case "$tracked" in
+    *TWS-562*) fail "the cleanup push must remove the task directory from the remote tree: $tracked" ;;
+  esac
+  pass "fm-sync.sh push: deleting tracked legacy task data syncs as a normal cleanup commit"
+}
+
+test_status_shows_untracked_task_files() {
+  local remote="$TMP_ROOT/t18-remote.git" a="$TMP_ROOT/t18-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init failed"
+
+  local out
+  out=$(FM_ROOT_OVERRIDE="$a" bash "$SYNC" status 2>&1) || fail "status should succeed on a clean machine"
+  assert_contains "$out" "0 to stage" "a clean tracked tree must report no stage candidates"
+  mkdir -p "$a/data/TWS-562"
+  printf 'task brief\n' > "$a/data/TWS-562/brief.md"
+  out=$(FM_ROOT_OVERRIDE="$a" bash "$SYNC" status 2>&1) || fail "status should succeed with local-only task files present"
+  assert_contains "$out" "data/TWS-562/brief.md" "status must show untracked task files instead of hiding them"
+  assert_contains "$out" "excluded local-only" "status must label task files as excluded local-only"
+  pass "fm-sync.sh status: untracked task files are visible and labelled local-only"
+}
+
 fm_test_run \
   test_init_first_machine_pushes_existing_content \
   test_init_second_machine_pulls_existing_content \
@@ -222,4 +397,11 @@ fm_test_run \
   test_device_local_entries_never_enter_sync_history \
   test_device_local_file_does_not_block_init_pull \
   test_push_ignores_device_local_changes \
-  test_pull_refuses_on_uncommitted_local_changes
+  test_pull_refuses_on_uncommitted_local_changes \
+  test_push_excludes_task_artifacts_tws562_scenario \
+  test_init_excludes_task_artifacts \
+  test_push_rejects_ambiguous_data_file \
+  test_push_rejects_absolute_path_in_allowed_file \
+  test_validate_and_push_reject_manually_staged_forbidden_path \
+  test_tracked_forbidden_deletion_syncs_via_push \
+  test_status_shows_untracked_task_files

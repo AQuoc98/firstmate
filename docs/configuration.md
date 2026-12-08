@@ -4082,7 +4082,7 @@ with no PR, matching that repository's own maintenance convention.
 
 ## Cross-device sync (bin/fm-sync.sh)
 
-[`bin/fm-sync.sh`](../bin/fm-sync.sh) syncs this home's private `data/` and `config/` directories across machines through a dedicated private git repository, independent of this repo's own `.git`.
+[`bin/fm-sync.sh`](../bin/fm-sync.sh) syncs this home's allowlisted private `data/` files and shared `config/` files across machines through a dedicated private git repository, independent of this repo's own `.git` (exact allowlist in "Sync scope" below; the script never stages a blanket `data/`/`config/` add).
 `.env` and `state/` are never touched: `.env` holds credentials and `state/` holds machine-specific locks, PIDs, and sockets that mean nothing on another machine.
 
 ### Command cheatsheet
@@ -4090,30 +4090,57 @@ with no PR, matching that repository's own maintenance convention.
 ```sh
 bin/fm-sync.sh init <private-git-url>   # once per machine: pushes existing data/config on the first machine, pulls existing data/config on a later one
 bin/fm-sync.sh status                    # local changes plus how far ahead/behind origin this machine is
-bin/fm-sync.sh push                      # commit (if anything changed) and push data/config; refuses when behind origin
+bin/fm-sync.sh push                      # stage allowlisted changes, validate, commit (if anything changed) and push; refuses when behind origin
 bin/fm-sync.sh push -m "<message>"       # same, with a custom commit message instead of the default timestamp
 bin/fm-sync.sh pull                      # fetch and fast-forward only; refuses on uncommitted local changes or real divergence
+bin/fm-sync.sh validate                  # classify candidates and check the staged index against the sync scope; stages and commits nothing
 bin/fm-sync.sh --help                    # usage summary
 ```
 
 Mechanics: a second, independent bare git directory `.fm-sync.git` lives at the repo root (gitignored, so the main checkout never sees it), and every operation against it passes an explicit `--work-tree` pointing at the main repo root - the common "bare repo dotfiles manager" pattern.
 The main repo's own `.git` is never touched.
 
-Run `bin/fm-sync.sh init <git-url>` once per machine against a **private** repository you create (it will hold backlog items, project registry entries, and captain preferences).
-The first machine pushes whatever `data/`/`config/` already exist locally; a later machine with no local content pulls them instead, and refuses rather than overwriting if that machine already has its own unsynced content.
-After that, `bin/fm-sync.sh push` and `bin/fm-sync.sh pull` move changes between machines: `push` refuses when the local branch is behind origin (pull first), and `pull` refuses on uncommitted local changes or genuine divergence rather than attempting an automatic merge of captain-private records - either case is reported with the raw git command to resolve it by hand.
-`bin/fm-sync.sh status` reports local changes plus how far ahead/behind origin the machine is.
+Run `bin/fm-sync.sh init <git-url>` once per machine against a **private** repository you create (it holds captain and shared preferences, curated learnings, project registry entries, and shared configuration - never task data; see "Sync scope" below).
+The first machine pushes only the allowlisted `data/`/`config/` files that already exist locally, excluding known local-only paths and stopping on unclassified ones; a later machine with no local content pulls only the allowlisted paths present in origin instead, and refuses rather than overwriting if that machine already has its own unsynced content.
+After that, `bin/fm-sync.sh push` and `bin/fm-sync.sh pull` move allowlisted changes between machines: `push` refuses when the local branch is behind origin (pull first), and `pull` refuses on uncommitted local changes or genuine divergence rather than attempting an automatic merge of captain-private records - either case is reported with the raw git command to resolve it by hand.
+`bin/fm-sync.sh status` reports local changes (untracked files included, not hidden) plus how far ahead/behind origin the machine is, and labels excluded local-only paths and any path that would block a push.
 
 This is a captain-run tool: firstmate does not invoke it on its own initiative, and syncing stays a deliberate, explicit action on each machine.
 
+### Sync scope (allowlist)
+
+`bin/fm-sync.sh` enforces this scope by classifying every candidate path before staging, and by revalidating the staged index (path class plus content) immediately before any commit, so manually staged paths cannot bypass it on `push`. `validate` runs the same checks without staging or committing anything, which is how a by-hand cleanup commit is verified first.
+
+Allowed - the only paths ever staged, committed, or checked out:
+
+- `data/captain.md`, `data/captain-shared.md`, and `data/learnings.md` (operational rules, shared preferences, curated learnings).
+- `data/projects.md` (the project registry, limited to routing entries: name, repository route, delivery settings - no ticket or task content in entries).
+- `config/**` regular files (shared configuration), subject to the exclusions below.
+
+Forbidden - known local-only paths, excluded by default and never staged:
+
+- Any nested path under `data/` (per-task directories holding briefs, worker instructions, dispatch records, reports, and task notes).
+- `data/backlog.md` and `data/note-archive.md` (task records and archives).
+- `data/secondmates.md` (per-device provisioning registry; entries carry device-specific absolute home paths, and which secondmates exist is a per-device fact).
+- Any `*.local` file or directory at any depth under `data/` or `config/` (see "Device-local files" below).
+- Runtime files (`*.lock`, `*.pid`, `*.sock`) and `.env`; `state/` is outside sync scope entirely.
+
+An allowed candidate whose content contains a device-specific absolute home path is rejected as well: such values belong in a `*.local` file on that device only.
+
+Ambiguous - sync stops instead of guessing: any other top-level file under `data/` is unclassified. `init`, `push`, and `validate` report the path and stage nothing; classify it deliberately (allowlist it in `bin/fm-sync.sh`, its tests, and this section, or keep it local-only) and retry. New files and nested directories get the same classification - there is no implicit pass for a new path.
+
+Deletions are the one exception: deleting a tracked path may always be staged, so legacy task data already in the tree can be removed with a normal follow-up commit (no history rewrite, no force-push). Additions and modifications have no such exemption.
+
+Migrating existing clones: that cleanup commit deletes previously tracked local-only files (`data/<task-id>/` folders, `data/backlog.md`, `data/note-archive.md`, `data/secondmates.md`) from the work tree on any machine that pulls it. Before pulling such a commit on another device, copy any still-needed file outside `data/` and `config/` (for example under `state/`); `pull` lists incoming deletions of local-only paths before merging. After pulling, restore canonical local files (such as `data/backlog.md`) to their usual local paths - they stay on disk as untracked local-only files that sync now excludes.
+
 ### Device-local files
 
-A file or directory directly under `data/` or `config/` whose name ends in `.local` (e.g. `config/wiki-path.local`) holds a value that is only correct on this one machine, such as an absolute filesystem path. `fm-sync.sh` never adds, commits, pushes, or checks out a `.local` entry - `init`, `push`, and `pull` all exclude it - so each device keeps its own value and a sync never overwrites one machine's path with another's. Create the file once per device with that device's own value; it stays local for good and a pre-existing one never blocks `init`.
+A file or directory at any depth under `data/` or `config/` whose name ends in `.local` (e.g. `config/wiki-path.local`, or anything under a `*.local` directory) holds a value that is only correct on this one machine, such as an absolute filesystem path. `fm-sync.sh` never adds, commits, pushes, or checks out a `.local` entry - `init`, `push`, `validate`, and `pull` all exclude it - so each device keeps its own value and a sync never overwrites one machine's path with another's. Create the file once per device with that device's own value; it stays local for good and a pre-existing one never blocks `init`.
 
 ### Setting up a new device
 
 Clone this repo as usual (`git clone git@github.com:<owner>/firstmate.git`, or your fork's URL), then run `bin/fm-sync.sh init <same private git-url>` from inside it.
-Since that private repository already has history after the first device, this pulls the existing `data/`/`config/` instead of pushing, refusing rather than overwriting if the new device already has its own unsynced non-`.local` content under either path.
+Since that private repository already has history after the first device, this pulls the existing allowlisted `data/`/`config/` paths instead of pushing - legacy local-only paths in an older remote tree are reported and not checked out - refusing rather than overwriting if the new device already has its own unsynced non-`.local` content under either path.
 Re-authenticate `gh` (`gh auth login`) and reinstall any tool the session-start bootstrap reports `MISSING` on this device; none of that travels with git, on either repository.
 A project the pulled `data/projects.md` references still needs its own separate clone on this device.
 Create this device's own `config/wiki-path.local` (and any other device-local file a pulled `config/` references) pointing at this device's own absolute path; see "Device-local files" above.
@@ -4121,5 +4148,5 @@ Create this device's own `config/wiki-path.local` (and any other device-local fi
 ### Day-to-day across devices
 
 Before starting work on a device, bring both repositories up to date: `git pull --ff-only origin <branch>` in this checkout for shared skills, docs, and scripts, and `bin/fm-sync.sh pull` for this device's private `data/`/`config/`.
-After a session that changed captain preferences, the backlog, or other synced state, run `bin/fm-sync.sh push` before switching devices so the next one has it.
+After a session that changed synced state (captain or shared preferences, learnings, the project registry, or shared `config/`), run `bin/fm-sync.sh push` before switching devices so the next one has it. Task data - the backlog, briefs, task notes and archives, dispatch records - stays on the device that owns it by design and never travels with a sync.
 Nothing reminds you to do either automatically: syncing stays an explicit, captain-run step on each device, by design, so private state never moves without you asking.
