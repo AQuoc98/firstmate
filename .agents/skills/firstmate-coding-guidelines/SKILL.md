@@ -134,7 +134,7 @@ Firstmate PR #3644 demonstrated the cost: pinning a 75-162-script walk took 32.7
 
 ## Branch and commit convention for this repo
 
-Adapted from `AQuoc98/ai-management`'s `.agents/skills/commit-to-push/references/git-conventions.md`, applied here whenever firstmate itself directly edits this repo (the hard rule 1 concrete-approval exception). It does not change what a dispatched ship does on another project.
+Adapted from [Conventional Commits](https://www.conventionalcommits.org/), with firstmate-specific extensions (style, build, ops types, `<type>/<id>` branch format). Applied here whenever firstmate itself directly edits this repo (the hard rule 1 concrete-approval exception). It does not change what a dispatched ship does on another project.
 
 - Branch name: `<type>/<id-or-feature-name>` - e.g. `feat/skills`.
   Types: `feat`, `fix`, `refactor`, `perf`, `style`, `test`, `docs`, `build`, `ops`, `chore`.
