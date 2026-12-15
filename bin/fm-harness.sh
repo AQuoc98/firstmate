@@ -19,6 +19,15 @@
 #                                        print the optional EFFORT token from
 #                                        config/secondmate-harness, or empty when absent.
 #                                        An id selects that mate's override line first.
+#        fm-harness.sh primary-model     print "<providerID>/<id>" - the invoking
+#                                        primary's CURRENT session model, for
+#                                        worker model inheritance
+#                                        (config/model-inherit). Only an OpenCode
+#                                        primary resolves: its session database
+#                                        records the model the session runs on.
+#                                        Any other primary, a missing session id,
+#                                        or an unreadable record prints nothing
+#                                        and one reason line on stderr.
 #        fm-harness.sh validate-native-effort <harness> <model> <effort>
 #                                        Refuse ultra unless the harness is pi or
 #                                        pi-signed and the model explicitly names
@@ -700,6 +709,44 @@ resolve_secondmate_effort() {
   secondmate_field 3 "${1:-}"
 }
 
+# Worker model inheritance (config/model-inherit): resolve the invoking
+# primary's CURRENT session model as "<providerID>/<id>" so a worker launch can
+# adopt it explicitly. Only an OpenCode primary resolves: the session's recorded
+# model lives in the OpenCode session database, and no other verified primary
+# exposes an equivalent readable record, so the resolver never guesses. Any miss
+# prints nothing on stdout and one reason line on stderr; the exit status stays
+# 0 because "no inherited model" is a normal outcome the caller handles by
+# launching without one, never by substituting a different model.
+resolve_primary_model() {
+  local own db row model esc
+  own=$(detect_own)
+  if [ "$own" != opencode ]; then
+    echo "model-inherit: the primary harness is ${own:-unknown}, not opencode; there is no readable session model, so workers launch without one" >&2
+    return 0
+  fi
+  if [ -z "${OPENCODE_SESSION_ID:-}" ]; then
+    echo "model-inherit: OPENCODE_SESSION_ID is not set in this environment; the primary's current session model cannot be found" >&2
+    return 0
+  fi
+  db="$HOME/.local/share/opencode/opencode.db"
+  if [ ! -f "$db" ]; then
+    echo "model-inherit: OpenCode session database $db is missing; the primary's current session model cannot be read" >&2
+    return 0
+  fi
+  esc=${OPENCODE_SESSION_ID//\'/\'\'}
+  row=$(sqlite3 -readonly "$db" "SELECT model FROM session_v2 WHERE id = '$esc';" 2>/dev/null) || row=
+  [ -n "$row" ] || {
+    echo "model-inherit: session $OPENCODE_SESSION_ID has no recorded model in $db" >&2
+    return 0
+  }
+  model=$(printf '%s' "$row" | jq -r 'if ((.providerID? | type) == "string" and (.id? | type) == "string" and .providerID != "" and .id != "") then .providerID + "/" + .id else empty end' 2>/dev/null) || model=
+  [ -n "$model" ] || {
+    echo "model-inherit: session $OPENCODE_SESSION_ID's recorded model in $db is not a readable provider/model pair" >&2
+    return 0
+  }
+  printf '%s\n' "$model"
+}
+
 validate_native_effort() {
   local harness=${1:-} model=${2:-} effort=${3:-}
   [ "$effort" = ultra ] || return 0
@@ -732,6 +779,7 @@ case "${1:-}" in
     harness_ancestry_descent "$descent_pid" ${1+"$@"}
     ;;
   crew) resolve_crew ;;
+  primary-model) resolve_primary_model ;;
   secondmate) resolve_secondmate "${2:-}" ;;
   secondmate-model) resolve_secondmate_model "${2:-}" ;;
   secondmate-effort) resolve_secondmate_effort "${2:-}" ;;

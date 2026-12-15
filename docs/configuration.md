@@ -9,7 +9,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | --- | --- |
 | Firstmate's code, private files, or project location | [FM_HOME](#fm_home) and [operational home layout](#operational-home-layout-and-state) |
 | Task windows and worker tools | [Runtime backend](#runtime-backend-configbackend--fm_backend) and [harness support](#harness-support) |
-| Worker permissions, accounts, or environment | [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [several Codex accounts](#several-codex-accounts-configcodex-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
+| Worker permissions, accounts, or environment | [Worker model inheritance](#worker-model-inheritance-configmodel-inherit), [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [several Codex accounts](#several-codex-accounts-configcodex-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-datacaptainmd--datacaptain-sharedmd), [external memory tiers](#external-memory-tiers-memory-layering-section), [record export](#record-export-configrecord-export-root), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), [freshness gate](#freshness-gate-configfm-ask-freshness), and [Calm preference](#calm-preference-configcalm) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
@@ -1775,6 +1775,21 @@ The inherited-local-material contract is owned by [`secondmate-provisioning`](..
 Those inherited values are defaults and rules only; `fm-spawn` still permits a consciously chosen explicit runtime outside the config.
 
 `config/secondmate-harness` is not inherited because secondmates do not launch secondmates.
+
+### Worker model inheritance (config/model-inherit)
+
+`config/model-inherit` is a local, gitignored opt-in flag file: when it exists, a worker spawn or relaunch that receives no explicit `--model` adopts the model the invoking firstmate's own session currently runs on.
+The flag enforces a standing captain preference recorded in the home's own captain-preference files; it adds no resolution authority of its own and touches no other configuration.
+
+Resolution order for the model axis is the explicit `--model` flag, then the inherited primary model when the flag file exists, then the previous defaults (`config/secondmate-harness` model tokens for secondmates, otherwise none).
+The inherited model rides the same axis as a passed `--model`: the config pin's model token defers to it, and dispatch-profile, catalog, and adapter validation all see it exactly as they would see a flag.
+A raw launch command is skipped, because a raw command carries no model placeholder the resolved value could ride.
+
+Only an OpenCode primary resolves: [`bin/fm-harness.sh primary-model`](../bin/fm-harness.sh) reads `OPENCODE_SESSION_ID` and looks the session up in OpenCode's session database, emitting `<providerID>/<id>`.
+Any other primary, a missing session id, or an unreadable record resolves to nothing, prints one reason line naming the miss, and the launch proceeds without a model; no other model is ever substituted.
+Because the resolution reads the primary's live session state, every launch and every relaunch resolves it fresh at launch time, and a relaunch never reuses the model recorded in the task's durable record.
+
+The regression coverage is in [`fm-model-inherit.test.sh`](../tests/fm-model-inherit.test.sh).
 
 ### Installed hooks and launch details
 
