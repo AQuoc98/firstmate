@@ -3349,6 +3349,21 @@ case "$ARG3" in
   ;;
 esac
 
+# Worker model inheritance (config/model-inherit): an opt-in flag in the home
+# makes a spawn with no explicit --model adopt the invoking primary's CURRENT
+# session model, resolved fresh here on every launch and every relaunch. The
+# inherited model rides the same axis as a passed --model: downstream
+# validation, dispatch-profile matching, and the recorded task model all treat
+# it identically, and the config/secondmate-harness model token below defers to
+# it exactly as a flag would. Resolution is best effort: a miss prints one
+# reason line and the launch proceeds without a model, never a substitute. An
+# explicit --model always wins, and a raw launch command is skipped because a
+# raw command carries no model placeholder the resolved value could ride.
+if [ "$MODEL_SET" -eq 0 ] && [ "$RAW_LAUNCH" -eq 0 ] && [ -f "$CONFIG/model-inherit" ]; then
+  INHERITED_MODEL=$("$SCRIPT_DIR/fm-harness.sh" primary-model)
+  [ -z "$INHERITED_MODEL" ] || MODEL=$INHERITED_MODEL
+fi
+
 case "$DISPATCH_OVERRIDE" in *[![:print:]]*) echo 'error: --dispatch-override must be a printable reason' >&2; exit 1 ;; esac
 DISPATCH_RECORD="$DATA/$ID/dispatch-resolution.json"
 if [ "$KIND" != secondmate ] && [ "$RELAUNCH" -eq 0 ] && [ -f "$CONFIG/crew-dispatch.json" ]; then
@@ -3584,9 +3599,11 @@ esac
 # --secondmate spawn and no explicit per-spawn harness/raw launch was supplied, so
 # the harness itself came from the secondmate config fallback chain. Resolving
 # here on every spawn makes the pin durable across respawns. Precedence: explicit
-# --model/--effort flags still win over the file's tokens.
+# --model/--effort flags still win over the file's tokens, and so does an
+# inherited primary model (config/model-inherit), which rides the same axis as a
+# passed flag.
 if [ "$KIND" = secondmate ] && [ -z "$ARG3" ]; then
-  if [ "$MODEL_SET" -eq 0 ]; then
+  if [ "$MODEL_SET" -eq 0 ] && [ -z "$MODEL" ]; then
     SM_MODEL=$("$SCRIPT_DIR/fm-harness.sh" secondmate-model "$ID")
     [ -z "$SM_MODEL" ] || MODEL=$SM_MODEL
   fi

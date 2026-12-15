@@ -1130,6 +1130,14 @@ resolve_relaunch_profile() {
   # caller names them too.
   if [ "$MODEL_SET" = 1 ]; then
     TARGET_MODEL=$NEW_MODEL
+  elif [ -f "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/model-inherit" ]; then
+    # Worker model inheritance (config/model-inherit): the primary's current
+    # session model is resolved fresh at every relaunch - the recorded model is
+    # never reused, and a resolution miss leaves the default rather than
+    # substituting the pin or the prior model. The resolver prints its own
+    # one-line reason on a miss.
+    TARGET_MODEL=$("$SCRIPT_DIR/fm-harness.sh" primary-model)
+    [ -n "$TARGET_MODEL" ] || TARGET_MODEL=default
   elif [ "$HARNESS_SET" = 0 ] && [ -n "$CONFIG_HARNESS" ]; then
     TARGET_MODEL=${CONFIG_MODEL:-default}
   elif [ "$TARGET_HARNESS" = "$PRIOR_HARNESS" ]; then
