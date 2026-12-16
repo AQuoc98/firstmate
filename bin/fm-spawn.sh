@@ -3364,6 +3364,21 @@ if [ "$MODEL_SET" -eq 0 ] && [ "$RAW_LAUNCH" -eq 0 ] && [ -f "$CONFIG/model-inhe
   [ -z "$INHERITED_MODEL" ] || MODEL=$INHERITED_MODEL
 fi
 
+# Worker effort inheritance (config/effort-inherit): the effort twin of the
+# model block above - an opt-in flag in the home makes a spawn with no explicit
+# --effort adopt the invoking primary's CURRENT session effort, resolved fresh
+# here on every launch. The inherited effort rides the same axis as a passed
+# --effort: dispatch-profile matching and the recorded task effort treat it
+# identically, and the secondmate effort pin below defers to it exactly as a
+# flag would. Resolution is best effort: a miss prints one reason line and the
+# launch proceeds without an effort, never a substitute. An explicit --effort
+# always wins, and a raw launch command is skipped because a raw command
+# carries no effort placeholder the resolved value could ride.
+if [ "$EFFORT_SET" -eq 0 ] && [ "$RAW_LAUNCH" -eq 0 ] && [ -f "$CONFIG/effort-inherit" ]; then
+  INHERITED_EFFORT=$("$SCRIPT_DIR/fm-harness.sh" primary-effort)
+  [ -z "$INHERITED_EFFORT" ] || EFFORT=$INHERITED_EFFORT
+fi
+
 case "$DISPATCH_OVERRIDE" in *[![:print:]]*) echo 'error: --dispatch-override must be a printable reason' >&2; exit 1 ;; esac
 DISPATCH_RECORD="$DATA/$ID/dispatch-resolution.json"
 if [ "$KIND" != secondmate ] && [ "$RELAUNCH" -eq 0 ] && [ -f "$CONFIG/crew-dispatch.json" ]; then
@@ -3599,15 +3614,15 @@ esac
 # --secondmate spawn and no explicit per-spawn harness/raw launch was supplied, so
 # the harness itself came from the secondmate config fallback chain. Resolving
 # here on every spawn makes the pin durable across respawns. Precedence: explicit
-# --model/--effort flags still win over the file's tokens, and so does an
-# inherited primary model (config/model-inherit), which rides the same axis as a
-# passed flag.
+# --model/--effort flags still win over the file's tokens, and so do the
+# inherited primary model and effort (config/model-inherit, config/effort-inherit),
+# which ride the same axis as passed flags.
 if [ "$KIND" = secondmate ] && [ -z "$ARG3" ]; then
   if [ "$MODEL_SET" -eq 0 ] && [ -z "$MODEL" ]; then
     SM_MODEL=$("$SCRIPT_DIR/fm-harness.sh" secondmate-model "$ID")
     [ -z "$SM_MODEL" ] || MODEL=$SM_MODEL
   fi
-  if [ "$EFFORT_SET" -eq 0 ]; then
+  if [ "$EFFORT_SET" -eq 0 ] && [ -z "$EFFORT" ]; then
     SM_EFFORT=$("$SCRIPT_DIR/fm-harness.sh" secondmate-effort "$ID")
     if [ -n "$SM_EFFORT" ]; then
       case "$SM_EFFORT" in

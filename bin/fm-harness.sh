@@ -28,6 +28,19 @@
 #                                        Any other primary, a missing session id,
 #                                        or an unreadable record prints nothing
 #                                        and one reason line on stderr.
+#        fm-harness.sh primary-effort    print the invoking primary's CURRENT
+#                                        session effort as one Firstmate effort
+#                                        level, for worker effort inheritance
+#                                        (config/effort-inherit). Only an
+#                                        OpenCode primary resolves: its session
+#                                        database records the effort in the
+#                                        model JSON's variant field, and only a
+#                                        variant that names one of low, medium,
+#                                        high, xhigh, max, ultra is emitted.
+#                                        Any other primary, a missing session
+#                                        id, an unreadable record, or an
+#                                        unmappable variant prints nothing and
+#                                        one reason line on stderr.
 #        fm-harness.sh validate-native-effort <harness> <model> <effort>
 #                                        Refuse ultra unless the harness is pi or
 #                                        pi-signed and the model explicitly names
@@ -747,6 +760,53 @@ resolve_primary_model() {
   printf '%s\n' "$model"
 }
 
+# Worker effort inheritance (config/effort-inherit): resolve the invoking
+# primary's CURRENT session effort as one Firstmate effort level so a worker
+# launch can adopt it explicitly. Only an OpenCode primary resolves: the
+# session's effort lives in the `variant` field of the model JSON the OpenCode
+# session database records, and no other verified primary exposes an
+# equivalent readable record, so the resolver never guesses. A variant that is
+# not one of Firstmate's own effort levels is also a miss: the resolver has no
+# mapping authority over runtime-specific variant names, and an unmappable
+# value must never ride into a launch as something else. Any miss prints
+# nothing on stdout and one reason line on stderr; the exit status stays 0
+# because "no inherited effort" is a normal outcome the caller handles by
+# launching without one, never by substituting a different effort.
+resolve_primary_effort() {
+  local own db row variant
+  own=$(detect_own)
+  if [ "$own" != opencode ]; then
+    echo "effort-inherit: the primary harness is ${own:-unknown}, not opencode; there is no readable session effort, so workers launch without one" >&2
+    return 0
+  fi
+  if [ -z "${OPENCODE_SESSION_ID:-}" ]; then
+    echo "effort-inherit: OPENCODE_SESSION_ID is not set in this environment; the primary's current session effort cannot be found" >&2
+    return 0
+  fi
+  db="$HOME/.local/share/opencode/opencode.db"
+  if [ ! -f "$db" ]; then
+    echo "effort-inherit: OpenCode session database $db is missing; the primary's current session effort cannot be read" >&2
+    return 0
+  fi
+  esc=${OPENCODE_SESSION_ID//\'/\'\'}
+  row=$(sqlite3 -readonly "$db" "SELECT model FROM session_v2 WHERE id = '$esc';" 2>/dev/null) || row=
+  [ -n "$row" ] || {
+    echo "effort-inherit: session $OPENCODE_SESSION_ID has no recorded model in $db" >&2
+    return 0
+  }
+  variant=$(printf '%s' "$row" | jq -r 'if ((.variant? | type) == "string" and .variant != "") then .variant else empty end' 2>/dev/null) || variant=
+  [ -n "$variant" ] || {
+    echo "effort-inherit: session $OPENCODE_SESSION_ID records no effort variant in $db, so workers launch without one" >&2
+    return 0
+  }
+  case "$variant" in
+    low | medium | high | xhigh | max | ultra) printf '%s\n' "$variant" ;;
+    *)
+      echo "effort-inherit: session $OPENCODE_SESSION_ID records effort variant '$variant', which is not one of low, medium, high, xhigh, max, ultra; workers launch without one" >&2
+      ;;
+  esac
+}
+
 validate_native_effort() {
   local harness=${1:-} model=${2:-} effort=${3:-}
   [ "$effort" = ultra ] || return 0
@@ -780,6 +840,7 @@ case "${1:-}" in
     ;;
   crew) resolve_crew ;;
   primary-model) resolve_primary_model ;;
+  primary-effort) resolve_primary_effort ;;
   secondmate) resolve_secondmate "${2:-}" ;;
   secondmate-model) resolve_secondmate_model "${2:-}" ;;
   secondmate-effort) resolve_secondmate_effort "${2:-}" ;;

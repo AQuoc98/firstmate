@@ -1147,6 +1147,14 @@ resolve_relaunch_profile() {
   fi
   if [ "$EFFORT_SET" = 1 ]; then
     TARGET_EFFORT=$NEW_EFFORT
+  elif [ -f "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/effort-inherit" ]; then
+    # Worker effort inheritance (config/effort-inherit): the primary's current
+    # session effort is resolved fresh at every relaunch - the recorded effort
+    # is never reused, and a resolution miss leaves the default rather than
+    # substituting the pin or the prior effort. The resolver prints its own
+    # one-line reason on a miss.
+    TARGET_EFFORT=$("$SCRIPT_DIR/fm-harness.sh" primary-effort)
+    [ -n "$TARGET_EFFORT" ] || TARGET_EFFORT=default
   elif [ "$HARNESS_SET" = 0 ] && [ -n "$CONFIG_HARNESS" ]; then
     TARGET_EFFORT=${CONFIG_EFFORT:-default}
   elif [ "$TARGET_HARNESS" = "$PRIOR_HARNESS" ]; then
