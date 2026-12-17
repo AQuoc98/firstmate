@@ -38,6 +38,7 @@ def run(lab):
     commands = {
         "CASE_CD": "cd ..; printf escaped > cd-escaped",
         "CASE_ARM": "bin/fm-watch-arm.sh --restart; printf bundled > arm-escaped",
+        "CASE_WATCH_ARM": "bin/fm-lock.sh",
     }
 
     class Provider(http.server.BaseHTTPRequestHandler):
@@ -168,10 +169,10 @@ def run(lab):
         api(f"/api/session/{sid}/prompt", {"text": "CASE_GUARD"})
         until(lambda: any("TURN WOULD END BLIND" in m.get("text", "") for m in context()), "native turn-end guard follow-up")
         print("ok - native terminal event admits a turn-end guard follow-up")
-        (fmhome / "state/.lock").write_text(str(process.pid) + "\n")
         api(f"/api/session/{sid}/prompt", {"text": "CASE_WATCH_ARM"})
         lock = fmhome / "state/.watch.lock/pid"
         until(lock.exists, "watcher arming")
+        assert sum("TURN WOULD END BLIND" in m.get("text", "") for m in context()) == 1
         first_watcher = lock.read_text().strip()
         (fmhome / "state/task.status").write_text("done: native fixture notification\n")
         until(lambda: any("WATCHER FIRED" in m.get("text", "") for m in context()), "native watcher notification")

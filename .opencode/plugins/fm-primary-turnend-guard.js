@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { encodeFirstmateOperationalInput } from "./lib/fm-operational-input.js";
 import { contextDirectory, createTurnEndLatch, promptSession, setupEventSubscription } from "./lib/fm-opencode2.js";
@@ -103,28 +103,47 @@ function installTurnendGuard(ctx) {
   let rootPromise = null;
   const getRoot = () => (rootPromise ??= resolveRoot(anchor));
   const latch = createTurnEndLatch();
+  const notified = new Map();
   setupEventSubscription(ctx, async (event) => {
     const sessionID = latch(event);
     if (!sessionID) return;
 
-    if (latch.consume(sessionID)) return;
-
-    if (await letWatchArmRun(sessionID, null)) return;
+    // Check every turn, including the follow-up: ownership may have
+    // recovered since the last prompt. Deduplicate delivery, not checks.
+    const status = await globalThis[COORDINATOR_KEY]?.ensureArmed?.(sessionID, null);
+    if (status === "armed" || status === "wake" || status === "failed") {
+      notified.delete(sessionID);
+      return;
+    }
 
     const root = await getRoot();
     const result = await runGuard(root);
-    if (result.code !== 2) return;
+    if (result.code !== 2) {
+      notified.delete(sessionID);
+      return;
+    }
 
     try {
+      const state = process.env.FM_STATE_OVERRIDE || `${process.env.FM_HOME || process.env.FM_ROOT_OVERRIDE || root}/state`;
+      const revision = (name) => {
+        try {
+          return statSync(`${state}/${name}`).mtimeMs;
+        } catch {
+          return null;
+        }
+      };
+      const episode = JSON.stringify([status, revision(".lock"), revision(".last-watcher-beat"),
+        result.stderr.replace(/last beat: \d+s ago/, "last beat: stale")]);
+      if (notified.get(sessionID) === episode) return;
       const text = await encodeFirstmateOperationalInput(
         root,
         "turn-end-guard",
-        "TURN WOULD END BLIND - supervision is off. " +
-          "The watcher cycle is missing, failed, or unhealthy. Follow the harness recovery instruction below before ending the turn.\n\n" +
+        `OpenCode watcher: ${status ?? "coordinator unavailable"}. ` +
+          (status === "read-only" ? "Verify session ownership and standalone launch; never take over another session.\n" : "\n") +
           result.stderr,
       );
       await promptSession(ctx, null, sessionID, text);
-      latch.exempt(sessionID);
+      notified.set(sessionID, episode);
     } catch {
       // Delivery failed: no follow-up was queued, so leave the session
       // unexempted and let its next terminal event run the guard again.

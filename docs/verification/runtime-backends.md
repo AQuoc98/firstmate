@@ -3711,6 +3711,30 @@ Repeat the hooked-worker check above before publication if watcher or task-inbox
 
 ## OpenCode 2 launch and brief delivery
 
+On 2026-12-17, macOS OpenCode 2.5.1 shell-tool ancestry selected the server above `opencode-pty`:
+
+```text
+$ bash -c '. "$PWD/bin/fm-session-lock-lib.sh"; ps -p "$(fm_session_lock_anchor_pid)" -o comm='
+/opt/homebrew/Cellar/opencode/2.5.1/bin/opencode
+```
+
+The same release passed the isolated native server and loopback provider regression with shell lock acquisition, guard notification and successor delivery:
+
+```text
+$ bash tests/fm-opencode-primary-live-e2e.test.sh
+ok - OpenCode 2.5.1 loaded all five V2 Firstmate plugins
+ok - V2 parses the build-agent model variant and applies it when selected
+ok - native shell execute.before rejects persistent-cd before execution
+ok - native shell execute.before rejects watcher-redirection before execution
+ok - native terminal event admits a turn-end guard follow-up
+ok - native watcher prompt delivery preserves a live successor
+ok - native interrupted turn retains watcher supervision
+ok - native failed turn retains supervision and startup remains exactly once
+ok - private OpenCode server, provider, watcher, configuration and database cleaned
+```
+
+This does not exercise the credentialed TUI half of the test.
+
 Verified on 2026-10-15 on Linux x86_64 against OpenCode 2.0.11 and 2.0.22, each installed into a scratch npm prefix with scratch `HOME`, XDG directories, and `OPENCODE_DB`, while the host's global OpenCode 1.18 stayed in place.
 
 The token-free native plugin fixture passed on both releases:
