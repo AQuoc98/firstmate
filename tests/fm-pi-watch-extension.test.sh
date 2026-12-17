@@ -5329,6 +5329,68 @@ EOF
   pass "OpenCode 2 watch plugin arms on an interrupted turn from the project location and ignores shutdown"
 }
 
+test_opencode2_guard_episode() {
+  local repo="$TMP_ROOT/opencode2-episode" out status
+  mkdir -p "$repo/bin" "$repo/state"
+  git init -q "$repo"
+  : > "$repo/AGENTS.md"
+  : > "$repo/state/task.meta"
+  cp "$ROOT/bin/fm-supervision-lib.sh" "$repo/bin/"
+  cat > "$repo/bin/fm-turnend-guard.sh" <<'SH'
+#!/usr/bin/env bash
+echo check >> "$FM_HOME/checks"
+echo "no live watcher holds this home lock (last beat: $(wc -l < "$FM_HOME/checks" | tr -d ' ')s ago)." >&2
+exit 2
+SH
+  cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
+#!/usr/bin/env bash
+echo arm >> "$FM_HOME/arms"
+echo "watcher: started pid=$$"
+while [ -f "$0" ] && [ ! -f "$FM_HOME/release" ]; do sleep 0.1; done
+SH
+  chmod +x "$repo/bin/"*.sh
+  out=$(FM_HOME="$repo" PLUGINS="$ROOT/.opencode/plugins" node --input-type=module 2>&1 <<'EOF'
+import { readFileSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const home = process.env.FM_HOME;
+const prompts = [];
+const lock = (pid) => writeFileSync(`${home}/state/.lock`, `${pid}\n`);
+const arm = await import(`${process.env.PLUGINS}/fm-primary-watch-arm.js`);
+const guard = await import(`${process.env.PLUGINS}/fm-primary-turnend-guard.js`);
+const ctx = {
+  location: { project: { directory: home } },
+  session: { prompt: async ({text}) => prompts.push(text) },
+};
+arm.default.setup(ctx);
+const turn = { type: "session.execution.succeeded", data: { sessionID: "ses-root" } };
+let finish;
+const done = new Promise(resolve => { finish = resolve; });
+async function* events() {
+  lock(1);
+  yield turn; yield turn; yield turn;
+  lock(process.pid);
+  yield turn; yield turn;
+  lock(1);
+  yield turn;
+  finish();
+}
+guard.default.setup({ ...ctx, event: { subscribe: events } });
+const deadline = setTimeout(() => process.exit(2), 20000);
+await done;
+clearTimeout(deadline);
+writeFileSync(`${home}/release`, "");
+assert.equal(readFileSync(`${home}/checks`, "utf8"), "check\n".repeat(4));
+assert.equal(readFileSync(`${home}/arms`, "utf8"), "arm\n");
+assert.equal(prompts.length, 2);
+assert.match(prompts[0], /read-only/);
+process.exit(0);
+EOF
+)
+  status=$?
+  expect_code 0 "$status" "OpenCode episode recovery: $out"
+  pass "OpenCode 2 checks every stale turn, prompts once per outage and recovers one arm"
+}
+
 test_opencode2_sessionstart_nudge_prompts_with_flat_session_shape() {
   local plugin repo home out status
   plugin="$ROOT/.opencode/plugins/fm-primary-sessionstart-nudge.js"
@@ -6612,6 +6674,7 @@ test_pi_process_exit_cleanup_stops_arm_child
 test_opencode_plugin_package_boundary_is_explicit_esm
 test_opencode_primary_watch_plugin_uses_effective_state_home
 test_opencode2_watch_plugin_arms_on_interrupted_turn_but_not_shutdown
+test_opencode2_guard_episode
 test_opencode2_sessionstart_nudge_prompts_with_flat_session_shape
 test_opencode2_seatbelts_block_only_the_shell_tool
 test_opencode2_prompt_session_never_resends_after_a_failed_attempt

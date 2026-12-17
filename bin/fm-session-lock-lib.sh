@@ -657,6 +657,17 @@ fm_harness_ancestry_pids() {
     # belongs to whichever omp launched that shared worker, not to the session
     # that asked for this command (see fm_omp_daemon_worker).
     fm_omp_daemon_worker "$FM_PROC_ARGS" && break
+    # OpenCode 2 runs shell tools under a PTY below the plugin server.
+    # Skip it for new anchors, without making another session's live
+    # legacy lock reclaimable or extending an unrelated Claude chain.
+    case "${FM_PROC_COMM##*/}" in
+      opencode-pty|opencode-pty.exe)
+        [ "$extending" -eq 0 ] || break
+        pid=$FM_PROC_PPID
+        case "$pid" in ''|*[!0-9]*|0) break ;; esac
+        continue
+        ;;
+    esac
     if fm_harness_process_matches "$FM_PROC_COMM" "$FM_PROC_ARGS" "$FM_PROC_ARGV0"; then
       if [ "$FM_HARNESS_IS_CLAUDE" -ne 1 ]; then
         fm_agy_sandbox_session_pid "$pid"

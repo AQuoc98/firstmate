@@ -21,6 +21,25 @@ fm_git_identity fmtest fmtest@example.invalid
 
 LIB="$ROOT/bin/fm-session-lock-lib.sh"
 
+test_opencode_pty_anchor() {
+  local dir="$TMP_ROOT/opencode-tree" got
+  mkdir -p "$dir"
+  ln -s /bin/bash "$dir/opencode"
+  ln -s /bin/bash "$dir/opencode-pty"
+  # Keep both parents alive. A direct tool and one below the PTY must
+  # agree on the same server pid, never the helper's.
+  got=$("$dir/opencode" -c '
+    echo "$$"
+    bash -c ". \"\$1\"; fm_session_lock_anchor_pid" _ "$1"
+    "$2/opencode-pty" -c '\''bash -c ". \"\$1\"; fm_session_lock_anchor_pid" _ "$1"; :'\'' _ "$1"
+    :
+  ' _ "$LIB" "$dir")
+  [ "$(printf '%s\n' "$got" | wc -l)" -eq 3 ] && [ "$(printf '%s\n' "$got" | sort -u | wc -l)" -eq 1 ] \
+    || fail "OpenCode server and PTY shell disagree on session owner: $got"
+  pass "OpenCode shell tools select the server above opencode-pty"
+}
+test_opencode_pty_anchor
+
 # Claude Code's native installer names the per-session executable by its version,
 # so the harness identity has to survive a basename that says nothing.
 CLAUDE_VERSION_DIR="$TMP_ROOT/claude-install/share/claude/versions"

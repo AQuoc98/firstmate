@@ -156,8 +156,9 @@
 # fm-dod-lib.sh to every ship/scout launch brief, so this file never becomes a
 # second owner of a contract that must stay current across relaunches.
 # A home may carry standing worker instructions without editing this tracked
-# script: when config/brief-include.md exists under the active home, ship and
-# scout scaffolds append its text verbatim as their last section, "# Home brief
+# script: select config/brief-include-<kind>.md (ship or scout), falling back
+# to config/brief-include.md only when absent. Ship and scout scaffolds
+# append its text verbatim as their last section, "# Home brief
 # additions", which defers to every other section of the brief. It goes last
 # because the machine-read `# Task` heading resolves to its first match, so
 # appended text can never shadow it; a later scout promotion appends its ship
@@ -447,7 +448,10 @@ fi
 
 # The optional home-local include is read before anything is written, so an
 # unusable file never leaves a partial scaffold behind.
-BRIEF_INCLUDE_FILE="$CONFIG/brief-include.md"
+BRIEF_INCLUDE_FILE="$CONFIG/brief-include-$KIND.md"
+if [ ! -e "$BRIEF_INCLUDE_FILE" ] && [ ! -L "$BRIEF_INCLUDE_FILE" ]; then
+  BRIEF_INCLUDE_FILE="$CONFIG/brief-include.md"
+fi
 BRIEF_INCLUDE_BODY=
 if [ "$KIND" != secondmate ] && { [ -e "$BRIEF_INCLUDE_FILE" ] || [ -L "$BRIEF_INCLUDE_FILE" ]; }; then
   { [ -f "$BRIEF_INCLUDE_FILE" ] && BRIEF_INCLUDE_BODY=$(cat "$BRIEF_INCLUDE_FILE" 2>/dev/null); } || {
@@ -714,28 +718,14 @@ TASK_SECTION=${TASK_SECTION%$'\n'}
 # The secondmate charter deliberately omits this rule because a secondmate
 # legitimately allocates and returns slots for crewmates in its own home.
 IFS= read -r -d '' SHARED_INFRA_RULE <<'EOF' || true
-7. Never administer infrastructure that every lane shares. Two things are shared:
-   - The `no-mistakes` daemon - one instance serving every lane/home, so stopping, restarting, or
-     updating it kills other lanes' in-flight pipeline runs; only firstmate manages the daemon.
-     Before you append `blocked:` about the pipeline, run `no-mistakes daemon status` and
-     `no-mistakes axi status`. If the daemon socket refuses connections or is missing, append
-     `blocked [at=<epoch>]: {the daemon error}` and stop even when the local run record still says running or
-     fixing, because that record can be stale after the daemon exits. A run record failed with a
-     daemon error is also a real block.
-     Only after ruling out socket refusal, if the run is still running or fixing, reattach and keep
-     going. A drive-call error, timeout, slow read, or generic unreachability is NOT a daemon error:
-     the daemon accepts `respond` immediately and runs the round in the background, so a killed or
-     timed-out call was only waiting for a read while the run kept working.
-   - The worktree pool your own worktree came from, and the repository every lane's worktree
-     shares. Never create, remove, return, prune, move, or reassign a worktree or pool slot, and
-     never write into a sibling slot's directory. Rule 2 does not cover this: removing a worktree
-     is administration rather than an edit outside your directory, and it lands on lanes that are
-     running right now. The act is the rule and commands are only examples of it - `treehouse`
-     get/return/remove/prune, the equivalent operations on any other worktree provider or runtime
-     backend, and `git worktree add|remove|move|prune`. A slot that looks unused is not evidence
-     that it is free, and returning your own worktree is firstmate's job at cleanup, not yours.
-   If you genuinely need a second checkout, another slot, or the daemon touched, append
-   `blocked [at=<epoch>]: {what you need}` and stop; firstmate arranges it.
+7. Never administer shared infrastructure:
+   - Only firstmate manages the `no-mistakes` daemon.
+     Before reporting a pipeline block, run `no-mistakes daemon status` and `no-mistakes axi status`.
+     For a missing or refusing socket or a run failed with a daemon error, append `blocked [at=<epoch>]: {the daemon error}` and stop, regardless of stale local state.
+     Otherwise reattach to running or fixing rounds; drive errors, timeouts and slow reads alone do not prove daemon failure.
+   - Never administer the shared repository or worktree pool: never create, remove, return, prune, move, or reassign any worktree or slot, or write into a sibling slot.
+     This covers `treehouse` get/return/remove/prune, `git worktree add|remove|move|prune` and any other worktree provider, including apparently unused slots.
+   For another checkout, slot or daemon change, append `blocked [at=<epoch>]: {what you need}` and stop.
 EOF
 SHARED_INFRA_RULE=${SHARED_INFRA_RULE%$'\n'}
 
@@ -743,6 +733,7 @@ SHARED_INFRA_RULE=${SHARED_INFRA_RULE%$'\n'}
 IFS= read -r -d '' SHARED_NO_CD_RULE <<'EOF' || true
 8. Never start a shell command with `cd`, and never run a search whose path depends on the current directory.
    Use absolute paths, `git -C <abs>`, or a `( cd <abs> && ... )` subshell.
+   Prefer targeted searches, bounded excerpts and concise test summaries; inspect failures in full.
    Pass this rule to every sub-agent you launch.
 EOF
 SHARED_NO_CD_RULE=${SHARED_NO_CD_RULE%$'\n'}

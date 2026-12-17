@@ -35,6 +35,9 @@ When it is set, scripts still run from this repo's `bin/`, while `state/`, `data
 ### Root and directory overrides
 
 `FM_ROOT_OVERRIDE` overrides the firstmate repo root used by scripts, including the primary checkout watched by the worktree-tangle guard.
+For an intentional local primary, put one existing local branch name (for example `ken/developer`) in `config/primary-branch`.
+Only bootstrap and guard diagnostics use this setting; it never switches branches or changes upstream updates.
+Missing, unknown or malformed values fall back to default detection (use letters, digits, underscore, slash, dot and hyphen, starting with a letter, digit or underscore).
 When `FM_HOME` is unset, it also behaves as the old whole-root override.
 
 Normal `bin/fm-send.sh` sends require `FM_HOME` to be set before resolving a
@@ -2137,6 +2140,8 @@ Snapshots and their metadata live under `<home>/.lavish/snapshots/`; `bin/fm-lav
 ## Home brief include (config/brief-include.md)
 
 The optional local, gitignored `config/brief-include.md` adds standing worker instructions to every ship and scout brief.
+At scaffold time `config/brief-include-ship.md` or `config/brief-include-scout.md` replaces that fallback for the matching kind, even when blank.
+Use the ship file for publication conventions; promotion retains the original scout text and does not reselect includes.
 This keeps private brief content out of tracked files.
 When the file exists, `bin/fm-brief.sh` appends its text verbatim as the scaffold's last section, `# Home brief additions`, which defers to every other section of the brief, including the ship contract a later scout promotion appends below it.
 
