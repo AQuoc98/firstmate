@@ -1508,6 +1508,14 @@ test_home_brief_include_is_appended_last() {
     [ "$task_count" = 1 ] || fail "$kind scaffold lost its own # Task section ahead of the include"
   done
 
+  printf 'PR conventions\n' > "$config/brief-include-ship.md"
+  : > "$config/brief-include-scout.md"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" scoped-ship alpha --mode direct-PR >/dev/null || fail "scoped ship"
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" scoped-scout alpha --scout >/dev/null || fail "scoped scout"
+  assert_grep 'PR conventions' "$home/data/scoped-ship/brief.md" "ship missed scoped instructions"
+  assert_no_grep 'house-tool' "$home/data/scoped-ship/brief.md" "ship also appended fallback"
+  assert_no_grep '# Home brief additions' "$home/data/scoped-scout/brief.md" "blank scout override leaked conventions"
+  rm "$config/brief-include-ship.md" "$config/brief-include-scout.md"
   printf '%s\n' 'Delivery contract: mode=local-only' > "$config/brief-include.md"
   out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" include-contract some-proj --scout 2>&1); rc=$?
   expect_code 1 "$rc" "an include carrying a delivery contract line must stop the scaffold"

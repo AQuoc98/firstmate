@@ -117,6 +117,17 @@ test_bootstrap_line() {
   assert_contains "$out" "fm/tangle-bb2" "detect-only bootstrap did not report the tangled branch"
   assert_contains "$out" "read-only session must leave restore work" "detect-only bootstrap did not explain restore ownership"
   assert_not_contains "$out" "checkout main" "detect-only bootstrap printed a state-changing restore command"
+  mkdir -p "$repo/config"
+  git -C "$repo" branch ken/developer
+  printf 'ken/developer\n' > "$repo/config/primary-branch"
+  assert_contains "$(run_guard "$repo")" "checkout ken/developer" "guard missed configured mismatch"
+  assert_contains "$(run_bootstrap "$repo")" "expected 'ken/developer'" "bootstrap missed configured mismatch"
+  git -C "$repo" checkout -q ken/developer
+  assert_not_contains "$(run_guard "$repo")" "WORKTREE TANGLE" "intentional branch alarmed"
+  assert_not_contains "$(run_bootstrap "$repo")" "TANGLE:" "intentional branch alarmed at startup"
+  [ "$(fm_default_branch "$repo")" = main ] || fail "override changed default resolution"
+  printf 'missing\n' > "$repo/config/primary-branch"
+  assert_contains "$(run_guard "$repo")" "checkout main" "invalid override suppressed default detection"
   pass "fm-bootstrap: TANGLE problem line fires only for a feature branch and suppresses repair commands in detect-only mode"
 }
 
