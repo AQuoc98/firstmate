@@ -4364,7 +4364,7 @@ Allowed - the only paths ever staged, committed, or checked out:
 Forbidden - known local-only paths, excluded by default and never staged:
 
 - Any nested path under `data/` (per-task directories holding briefs, worker instructions, dispatch records, reports, and task notes).
-- `data/backlog.md` and `data/note-archive.md` (task records and archives).
+- `data/backlog.md`, `data/note-archive.md`, and `data/done-archive.md` (task records and archives).
 - `data/secondmates.md` (per-device provisioning registry; entries carry device-specific absolute home paths, and which secondmates exist is a per-device fact).
 - Any `*.local` file or directory at any depth under `data/` or `config/` (see "Device-local files" below).
 - Runtime files (`*.lock`, `*.pid`, `*.sock`) and `.env`; `state/` is outside sync scope entirely.
@@ -4375,7 +4375,7 @@ Ambiguous - sync stops instead of guessing: any other top-level file under `data
 
 Deletions are the one exception: deleting a tracked path may always be staged, so legacy task data already in the tree can be removed with a normal follow-up commit (no history rewrite, no force-push). Additions and modifications have no such exemption.
 
-Migrating existing clones: that cleanup commit deletes previously tracked local-only files (`data/<task-id>/` folders, `data/backlog.md`, `data/note-archive.md`, `data/secondmates.md`) from the work tree on any machine that pulls it. Before pulling such a commit on another device, copy any still-needed file outside `data/` and `config/` (for example under `state/`); `pull` lists incoming deletions of local-only paths before merging. After pulling, restore canonical local files (such as `data/backlog.md`) to their usual local paths - they stay on disk as untracked local-only files that sync now excludes.
+Migrating existing clones: that cleanup commit deletes previously tracked local-only files (`data/<task-id>/` folders, `data/backlog.md`, `data/note-archive.md`, `data/done-archive.md`, `data/secondmates.md`) from the work tree on any machine that pulls it. Before pulling such a commit on another device, copy any still-needed file outside `data/` and `config/` (for example under `state/`); `pull` lists incoming deletions of local-only paths before merging. After pulling, restore canonical local files (such as `data/backlog.md`) to their usual local paths - they stay on disk as untracked local-only files that sync now excludes.
 
 ### Device-local files
 

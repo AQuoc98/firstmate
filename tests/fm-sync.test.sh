@@ -224,6 +224,7 @@ test_push_excludes_task_artifacts_tws562_scenario() {
   printf 'Implement TWS-562 client ticket work\n' > "$a/data/TWS-562/brief.md"
   printf '{"task":"TWS-562","status":"off","profile":null}\n' > "$a/data/TWS-562/dispatch-resolution.json"
   printf -- '- [ ] TWS-562 archived task entry\n' > "$a/data/note-archive.md"
+  printf 'completed task history\n' > "$a/data/done-archive.md"
   printf -- '- [ ] example task\n' > "$a/data/backlog.md"
   printf 'project brief\n' > "$a/data/et-blueprint/brief.md"
   printf -- '- mate (home: /mnt/c/Users/example/home)\n' > "$a/data/secondmates.md"
@@ -241,6 +242,9 @@ test_push_excludes_task_artifacts_tws562_scenario() {
     *note-archive*) fail "sync history must never track the task note archive: $tracked" ;;
   esac
   case "$tracked" in
+    *done-archive*) fail "sync history must never track the completed task archive: $tracked" ;;
+  esac
+  case "$tracked" in
     *backlog*) fail "sync history must never track the task backlog: $tracked" ;;
   esac
   case "$tracked" in
@@ -253,7 +257,30 @@ test_push_excludes_task_artifacts_tws562_scenario() {
     fail "the allowed captain.md edit should be the content that syncs"
   [ -f "$a/data/TWS-562/brief.md" ] || fail "excluded task files must stay on disk untouched"
   [ -f "$a/data/note-archive.md" ] || fail "excluded archive must stay on disk untouched"
+  [ "$(cat "$a/data/done-archive.md")" = "completed task history" ] || fail "completed task history must remain local"
   pass "fm-sync.sh push: task artifacts (TWS-562 scenario) are excluded while allowed edits sync"
+}
+
+test_tracked_done_archive_cleanup_preserves_local_history() {
+  local remote="$TMP_ROOT/t19-remote.git" a="$TMP_ROOT/t19-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null || fail "setup: init failed"
+  printf 'old completed task\n' > "$a/data/done-archive.md"
+  git --git-dir="$a/.fm-sync.git" --work-tree="$a" add -f -- data/done-archive.md
+  git --git-dir="$a/.fm-sync.git" --work-tree="$a" commit -q -m "sync: legacy archive"
+  git --git-dir="$a/.fm-sync.git" --work-tree="$a" push -q origin main
+  printf 'local completed task history\n' > "$a/data/done-archive.md"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" validate >/dev/null || fail "modified tracked archive should be excluded"
+  git --git-dir="$a/.fm-sync.git" --work-tree="$a" rm -q --cached -f -- data/done-archive.md
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" push -m "sync: remove legacy archive" >/dev/null ||
+    fail "staged archive removal should sync without deleting the local file"
+  [ "$(cat "$a/data/done-archive.md")" = "local completed task history" ] ||
+    fail "cleanup must preserve the modified local archive"
+  if git --git-dir="$remote" cat-file -e main:data/done-archive.md 2>/dev/null; then
+    fail "cleanup must remove the archive from the remote tree"
+  fi
+  pass "fm-sync.sh push: legacy archive cleanup preserves local history"
 }
 
 test_init_excludes_task_artifacts() {
@@ -404,4 +431,5 @@ fm_test_run \
   test_push_rejects_absolute_path_in_allowed_file \
   test_validate_and_push_reject_manually_staged_forbidden_path \
   test_tracked_forbidden_deletion_syncs_via_push \
+  test_tracked_done_archive_cleanup_preserves_local_history \
   test_status_shows_untracked_task_files

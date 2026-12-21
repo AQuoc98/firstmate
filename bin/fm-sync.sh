@@ -22,7 +22,8 @@
 #   Forbidden (known local-only paths, excluded by default and never staged):
 #     - any nested path under data/ (per-task directories holding briefs,
 #       worker instructions, dispatch records, reports, and task notes)
-#     - data/backlog.md and data/note-archive.md (task records)
+#     - data/backlog.md, data/note-archive.md, and data/done-archive.md
+#       (task records)
 #     - data/secondmates.md (per-device provisioning registry; its entries
 #       carry device-specific absolute home paths)
 #     - any *.local file or directory at any depth under data/ or config/
@@ -100,7 +101,7 @@ FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 SYNC_GIT_DIR="$FM_ROOT/.fm-sync.git"
 SYNC_PATHS=(data config)
 SYNC_ALLOWED_DATA_FILES=(data/captain.md data/captain-shared.md data/learnings.md data/projects.md)
-SYNC_FORBIDDEN_DATA_FILES=(data/backlog.md data/note-archive.md data/secondmates.md)
+SYNC_FORBIDDEN_DATA_FILES=(data/backlog.md data/note-archive.md data/done-archive.md data/secondmates.md)
 SYNC_ABS_PATH_RE='(/Users/|/home/|/mnt/c/Users/|[A-Za-z]:\\Users\\)'
 
 CAND_STAGE=()
