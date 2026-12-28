@@ -188,7 +188,17 @@ make_primary_case() {
   fm_test_spawn_home "$home" codex
   fm_git_worktree "$primary" "$proj" "mate-$name"
   git -C "$primary" worktree add --quiet -b "slot-$name" "$wt"
-  fm_test_spawn_brief "$home" "$id" "Exercise primary-checkout transient detection for $id."
+  mkdir -p "$home/data/$id"
+  cat > "$home/data/$id/brief.md" <<EOF
+# Task
+## Captain's intent
+Exercise primary-checkout transient detection for $id.
+
+## Firstmate spec
+Record only the pane's settled worktree.
+
+Ship branch: fix/$id
+EOF
   printf '%s\n' "$case_dir|$home|$proj|$wt|$primary|$fakebin|$countfile|$stale_reads"
 }
 

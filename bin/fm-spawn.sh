@@ -2333,8 +2333,27 @@ fm_task_id_creation_valid "$ID" || {
 }
 if [ "$RELAUNCH" -eq 0 ] && [ "$KIND" = ship ]; then
   BRANCH_PROJECT=$(basename "${POS[1]:-}")
-  BRANCH_PREFIX=$(fm_resolve_ship_branch_prefix "$FM_ROOT" "$BRANCH_PROJECT" "$BRANCH_PREFIX_SET" "$BRANCH_PREFIX") || exit 1
-  BRANCH="$BRANCH_PREFIX$ID"
+  # The brief is the recorded authority for the task's immutable branch name.
+  # When it already carries a Ship branch line, that name is used as-is so a
+  # legacy fm/ brief (or any brief scaffolded before a project registered a
+  # typed prefix) still spawns unchanged; only a brief that names no branch
+  # falls through to typed/registered prefix resolution, which refuses an
+  # implicit fm/ fallback. The flag/brief agreement check below still catches a
+  # contradicting --branch-prefix either way.
+  BRIEF_RECORDED_BRANCH=
+  if [ -f "$DATA/$ID/brief.md" ]; then
+    BRIEF_RECORDED_BRANCH=$(sed -n 's/^Ship branch: //p' "$DATA/$ID/brief.md" | head -n 1)
+  fi
+  if [ -n "$BRIEF_RECORDED_BRANCH" ]; then
+    BRANCH=$BRIEF_RECORDED_BRANCH
+    if [ "$BRANCH_PREFIX_SET" -eq 1 ] && [ "$BRANCH_PREFIX$ID" != "$BRANCH" ]; then
+      echo "error: branch mismatch for $ID: the brief records branch=$BRANCH but --branch-prefix selects $BRANCH_PREFIX$ID" >&2
+      exit 1
+    fi
+  else
+    BRANCH_PREFIX=$(fm_resolve_ship_branch_prefix "$FM_ROOT" "$BRANCH_PROJECT" "$BRANCH_PREFIX_SET" "$BRANCH_PREFIX") || exit 1
+    BRANCH="$BRANCH_PREFIX$ID"
+  fi
   if ! git check-ref-format --branch "$BRANCH" >/dev/null 2>&1; then
     echo "error: --branch-prefix and task id must form a valid git branch (got '$BRANCH')" >&2
     exit 1
