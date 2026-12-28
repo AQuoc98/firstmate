@@ -1184,7 +1184,7 @@ test_scout_base_branch_refused_on_gerrit_forge() {
   rec=$(make_case base-gerrit-scout "$id")
   read_case_record "$rec"
   publish_feature_branch feature/hub
-  printf '%s\n' '- project [no-mistakes forge=gerrit] - fixture (added 2026-01-01)' > "$HOME_DIR/data/projects.md"
+  printf '%s\n' '- project [no-mistakes forge=gerrit branch=fm/] - fixture (added 2026-01-01)' > "$HOME_DIR/data/projects.md"
   brief_with_base "$id" feature/hub
   out=$(run_spawn "$id" --scout --base-branch feature/hub)
   status=$?

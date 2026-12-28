@@ -2954,6 +2954,12 @@ It uses the same live secondmate discovery and propagation helper as bootstrap; 
 - That live discovery starts from `state/*.meta` records with `kind=secondmate`; `data/secondmates.md` only backfills `home=` for older or incomplete meta records.
 - Skipped items, such as a destination checkout that does not yet gitignore the item, are visible warnings but not hard failures.
 
+## Ship branch selection (data/projects.md branch= token)
+
+Firstmate chooses a conventional type prefix for each ship, including a promoted scout, and passes it as `--branch-prefix`.
+An omitted prefix uses a registered `branch=` token or is refused; unusual prefixes, including `fm/` and an empty prefix, require the matching token.
+See `bin/fm-brief.sh --help` and the header of `bin/fm-project-mode.sh` for the accepted values and registry query.
+
 ## Forge selection (data/projects.md forge= token)
 
 A project with no `forge=` token is served by the GitHub tooling, `gh` and `gh-axi`, exactly as before the token existed, and the token changes nothing for existing entries.

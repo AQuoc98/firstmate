@@ -48,17 +48,10 @@
 #                local base branch (default branch unless --base-branch names one)
 # no-mistakes-prod-only is a registry policy, not a task mode; resolve it to one of
 # the three concrete modes at intake before calling this script.
-# --branch-prefix <prefix> optionally overrides the ship branch's "fm/" prefix, so
-# the resolved branch is "<prefix><task-id>" instead of the default "fm/<task-id>".
-# Pass an empty prefix ("--branch-prefix ''") for a bare "<task-id>" branch, or a
-# conventional prefix such as "fix/" - useful for a third-party project that does
-# not use this tooling and should not see an "fm/"-branded branch or PR. Defaults
-# to "fm/" when omitted, so every existing installation's branch names are
-# unchanged. Like --mode, this script never reads data/projects.md for it: the
-# registry's optional "branch=<prefix>" annotation (bin/fm-project-mode.sh's
-# header owns that format and its --branch-prefix query) is the captain's
-# standing per-project preference, and firstmate resolves it per task at intake
-# and passes the explicit flag. Refused on --scout and --secondmate: a scout
+# --branch-prefix <prefix> selects "<prefix><task-id>". Use a conventional type
+# such as "fix/"; other values, including an empty prefix, require that project's
+# matching branch=<prefix> registry token. When omitted the registered prefix is
+# used, or the ship is refused if none exists. Refused on --scout and --secondmate: a scout
 # makes no branch and a charter is not a delivery contract.
 # --base-branch <branch> starts the task from origin's <branch> instead of the
 # repository default, for work that belongs on a named integration, feature, or
@@ -237,7 +230,7 @@ HERDR_LAB=0
 NO_PROJECTS=0
 MODE=
 MODE_SET=0
-BRANCH_PREFIX=fm/
+BRANCH_PREFIX=
 BRANCH_PREFIX_SET=0
 BASE_BRANCH=
 BASE_BRANCH_SET=0
@@ -326,16 +319,11 @@ elif [ "$MODE_SET" -eq 1 ]; then
   exit 1
 fi
 
-# A ship branch's prefix is optional per-project cosmetics, not a delivery
-# decision, but it still only makes sense where a branch is actually created.
+# A prefix only makes sense where a branch is actually created.
 if [ "$KIND" != ship ] && [ "$BRANCH_PREFIX_SET" -eq 1 ]; then
   echo "error: --branch-prefix applies only to ship briefs; a scout makes no branch and a secondmate charter is not a delivery contract" >&2
   exit 1
 fi
-case "$BRANCH_PREFIX" in
-  *' '*) echo "error: --branch-prefix must not contain a space (got '$BRANCH_PREFIX')" >&2; exit 1 ;;
-  -*) echo "error: --branch-prefix must not start with '-' (got '$BRANCH_PREFIX')" >&2; exit 1 ;;
-esac
 # The forge is validated against the same closed set the renderers enforce, so a
 # typo or an impossible mode/forge pair stops here rather than reaching a worker.
 if [ "$KIND" = ship ]; then
@@ -431,6 +419,10 @@ fi
   exit 1
 }
 ID=${POS[0]}
+if [ "$KIND" = ship ]; then
+  [ -n "${POS[1]:-}" ] || { echo "error: ship briefs require a repository" >&2; exit 1; }
+  BRANCH_PREFIX=$(fm_resolve_ship_branch_prefix "$FM_ROOT" "${POS[1]}" "$BRANCH_PREFIX_SET" "$BRANCH_PREFIX") || exit 1
+fi
 BRANCH="$BRANCH_PREFIX$ID"
 if ! git check-ref-format --branch "$BRANCH" >/dev/null 2>&1; then
   echo "error: --branch-prefix and task id must form a valid git branch (got '$BRANCH')" >&2

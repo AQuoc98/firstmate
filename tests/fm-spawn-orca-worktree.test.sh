@@ -182,6 +182,8 @@ Exercise an Orca-backed spawn for $id.
 
 ## Firstmate spec
 Confirm the launch enters the worktree Orca created for it.
+
+Ship branch: fix/$id
 EOF
   fb=$(make_orca_fakebin "$case_dir")
 
@@ -189,7 +191,7 @@ EOF
     FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
     FM_PROJECTS_OVERRIDE="$home/projects" FM_CONFIG_OVERRIDE="$home/config" \
     FM_SPAWN_NO_GUARD=1 FM_TEST_ORCA_DIR="$case_dir" PATH="$fb:$PATH" \
-    "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --backend orca 2>&1)
+    "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --branch-prefix fix/ --backend orca 2>&1)
   status=$?
 
   expect_code 0 "$status" "an Orca-backed spawn should succeed"$'\n'"$out"
@@ -212,13 +214,15 @@ test_orca_agy_readiness_and_busy_classification() {
     touch "$home/state/.last-watcher-beat"
     printf 'manual\n' > "$home/config/backlog-backend"
     fm_git_init_commit "$case_dir/project"
-    cat > "$home/data/$id/brief.md" <<'EOF'
+    cat > "$home/data/$id/brief.md" <<EOF
 # Task
 ## Captain's intent
 Exercise the agy startup gate.
 
 ## Firstmate spec
 Launch agy on Orca.
+
+Ship branch: fix/$id
 EOF
     fb=$(make_orca_fakebin "$case_dir")
     printf '#!/bin/sh\nexit 0\n' > "$fb/agy"
@@ -230,7 +234,7 @@ EOF
       FM_PROJECTS_OVERRIDE="$home/projects" FM_CONFIG_OVERRIDE="$home/config" \
       FM_SPAWN_NO_GUARD=1 FM_TEST_ORCA_DIR="$case_dir" FM_TEST_ORCA_AGY_FRAME="$frame" \
       FM_AGY_READY_POLLS=4 FM_AGY_POLL_INTERVAL=0 PATH="$fb:$PATH" \
-      "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --backend orca --harness agy 2>&1) || rc=$?
+      "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --branch-prefix fix/ --backend orca --harness agy 2>&1) || rc=$?
     verdict=$(FM_TEST_ORCA_DIR="$case_dir" FM_TEST_ORCA_AGY_FRAME="$frame" PATH="$fb:$PATH" \
       bash -c '
         . "$1/bin/fm-backend.sh"
@@ -337,6 +341,8 @@ Verify the controlled Orca environment source.
 
 ## Firstmate spec
 Execute read-only environment checks.
+
+Ship branch: fix/$id
 EOF
     cat > "$case_dir/probe.sh" <<'EOF'
 #!/bin/sh
@@ -373,7 +379,7 @@ EOF
       FM_TEST_ORCA_SEND_FAIL="$([ "$setting" = sendfail ] && echo 1 || echo 0)" \
       FM_TEST_ORCA_CONSUME=1 \
       PATH="$fb:$PATH" "$SPAWN" "$id" "$case_dir/project" \
-      --mode direct-PR --yolo off --backend orca --harness "/bin/sh '$case_dir/probe.sh' '$case_dir/stage-path'" 2>&1)
+      --mode direct-PR --yolo off --branch-prefix fix/ --backend orca --harness "/bin/sh '$case_dir/probe.sh' '$case_dir/stage-path'" 2>&1)
     status=$?
     if [ "$setting" = absent ] || [ "$setting" = unavailable ] || [ "$setting" = malformed ] || [ "$setting" = nonregular ] || [ "$setting" = missing ]; then
       expect_code 1 "$status" "unavailable source must refuse: $out"
@@ -479,6 +485,8 @@ Exercise a failed Orca spawn after launch delivery.
 
 ## Firstmate spec
 Confirm a slow pane still receives the staged launch file before the spawn fails later.
+
+Ship branch: fix/$id
 EOF
   fb=$(make_orca_fakebin "$case_dir")
   printf '#!/bin/sh\necho "GH_TOKEN=synthetic-token"\n' > "$fb/tmux"
@@ -496,7 +504,7 @@ SH
     FM_PROJECTS_OVERRIDE="$home/projects" FM_CONFIG_OVERRIDE="$home/config" \
     FM_SPAWN_NO_GUARD=1 FM_TEST_ORCA_DIR="$case_dir" \
     FM_TEST_ORCA_LOG="$case_dir/terminal.log" FM_TEST_ORCA_CONSUME=1 FM_TEST_ORCA_CONSUME_DELAY=3 \
-    PATH="$fb:$PATH" "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --backend orca 2>&1)
+    PATH="$fb:$PATH" "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --branch-prefix fix/ --backend orca 2>&1)
   status=$?
   [ "$status" -ne 0 ] || fail "a spawn whose backlog transition failed reported success: $out"
   assert_contains "$out" "could not be moved to In flight" "the spawn did not fail at the backlog transition"
@@ -527,6 +535,8 @@ Exercise an Orca pane that never runs the launch command.
 
 ## Firstmate spec
 Confirm the staged credential file is reclaimed.
+
+Ship branch: fix/$id
 EOF
   fb=$(make_orca_fakebin "$case_dir")
   printf '#!/bin/sh\necho "GH_TOKEN=synthetic-token"\n' > "$fb/tmux"
@@ -536,7 +546,7 @@ EOF
     FM_PROJECTS_OVERRIDE="$home/projects" FM_CONFIG_OVERRIDE="$home/config" \
     FM_SPAWN_NO_GUARD=1 FM_TEST_ORCA_DIR="$case_dir" FM_ORCA_LAUNCH_CONSUME_POLLS=2 \
     FM_TEST_ORCA_LOG="$case_dir/terminal.log" PATH="$fb:$PATH" \
-    "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --backend orca 2>&1)
+    "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --branch-prefix fix/ --backend orca 2>&1)
   status=$?
   expect_code 1 "$status" "a spawn whose pane never ran the launch command must fail: $out"
   assert_contains "$out" "did not run the launch command" "the failure must name the unrun launch command"
@@ -569,6 +579,8 @@ Exercise an Orca pane that unlinks the launch file at the reclaim deadline.
 
 ## Firstmate spec
 Confirm the spawn treats the launch as consumed.
+
+Ship branch: fix/$id
 EOF
   fb=$(make_orca_fakebin "$case_dir")
   real_rm=$(command -v rm)
@@ -588,7 +600,7 @@ SH
     FM_PROJECTS_OVERRIDE="$home/projects" FM_CONFIG_OVERRIDE="$home/config" \
     FM_SPAWN_NO_GUARD=1 FM_TEST_ORCA_DIR="$case_dir" FM_ORCA_LAUNCH_CONSUME_POLLS=2 \
     FM_TEST_ORCA_LOG="$case_dir/terminal.log" PATH="$fb:$PATH" \
-    "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --backend orca 2>&1)
+    "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --branch-prefix fix/ --backend orca 2>&1)
   status=$?
   expect_code 0 "$status" "a spawn whose pane won the launch-file race must succeed: $out"
   assert_contains "$out" "spawned $id" "the spawn must report success when the pane consumed the launch file"
@@ -620,6 +632,8 @@ Exercise an Orca pane that cannot remove the launch file.
 
 ## Firstmate spec
 Confirm the worker is refused and the terminal stays open.
+
+Ship branch: fix/$id
 EOF
   fb=$(make_orca_fakebin "$case_dir")
   printf '#!/bin/sh\necho "GH_TOKEN=synthetic-token"\n' > "$fb/tmux"
@@ -629,7 +643,7 @@ EOF
     FM_PROJECTS_OVERRIDE="$home/projects" FM_CONFIG_OVERRIDE="$home/config" \
     FM_SPAWN_NO_GUARD=1 FM_TEST_ORCA_DIR="$case_dir" FM_ORCA_LAUNCH_CONSUME_POLLS=10 \
     FM_TEST_ORCA_LOG="$case_dir/terminal.log" FM_TEST_ORCA_RM_FAIL=1 PATH="$fb:$PATH" \
-    "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --backend orca 2>&1)
+    "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --branch-prefix fix/ --backend orca 2>&1)
   status=$?
   expect_code 1 "$status" "a spawn whose pane could not remove the launch file must fail: $out"
   assert_contains "$(cat "$case_dir/pane.out")" 'cannot remove private launch file' "the pane must refuse the worker launch"
@@ -668,6 +682,8 @@ Exercise an interrupted Orca spawn after launch delivery.
 
 ## Firstmate spec
 Confirm the staged credential file is reclaimed.
+
+Ship branch: fix/$id
 EOF
       fb=$(make_orca_fakebin "$case_dir")
       printf '#!/bin/sh\necho "GH_TOKEN=synthetic-interrupt-token"\n' > "$fb/tmux"
@@ -681,7 +697,7 @@ EOF
         FM_TEST_ORCA_LOG="$case_dir/terminal.log" \
         FM_TEST_ORCA_HOLD_TEXT="$([ "$phase" = enter ] && echo 1 || echo 0)" \
         PATH="$fb:$PATH" python3 -c 'import os,signal,sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
-        "$SPAWN" "$id" "$case_dir/project" --mode direct-PR --yolo off --backend orca \
+        "$SPAWN" "$id" "$case_dir/project" --mode direct-PR --yolo off --branch-prefix fix/ --backend orca \
         --harness "touch '$case_dir/worker-ran'" > "$case_dir/spawn.log" 2>&1 &
       pid=$!
       for ((i = 0; i < 300; i++)); do
@@ -753,6 +769,8 @@ Exercise an Orca spawn interrupted before launch delivery.
 
 ## Firstmate spec
 Confirm the staged credential file is removed.
+
+Ship branch: fix/$id
 EOF
     fb=$(make_orca_fakebin "$case_dir")
     printf '#!/bin/sh\necho "GH_TOKEN=synthetic-interrupt-token"\n' > "$fb/tmux"
@@ -775,7 +793,7 @@ SH
       FM_SPAWN_NO_GUARD=1 FM_TEST_ORCA_DIR="$case_dir" \
       FM_TEST_ORCA_LOG="$case_dir/terminal.log" \
       PATH="$fb:$PATH" python3 -c 'import os,signal,sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
-      "$SPAWN" "$id" "$case_dir/project" --mode direct-PR --yolo off --backend orca \
+      "$SPAWN" "$id" "$case_dir/project" --mode direct-PR --yolo off --branch-prefix fix/ --backend orca \
       --harness "touch '$case_dir/worker-ran'" > "$case_dir/spawn.log" 2>&1 &
     pid=$!
     for ((i = 0; i < 300; i++)); do
@@ -851,13 +869,15 @@ Exercise an Orca allowlist without a configured source.
 
 ## Firstmate spec
 Confirm the spawn reports where allowlisted values come from.
+
+Ship branch: fix/$id
 EOF
     fb=$(make_orca_fakebin "$case_dir")
     out=$(FM_ROOT_OVERRIDE='' FM_HOME="$home" HOME="$case_dir/user-home" \
       FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
       FM_PROJECTS_OVERRIDE="$home/projects" FM_CONFIG_OVERRIDE="$home/config" \
       FM_SPAWN_NO_GUARD=1 FM_TEST_ORCA_DIR="$case_dir" PATH="$fb:$PATH" \
-      "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --backend orca 2>&1)
+      "$SPAWN" "$id" "$case_dir/project" --mode no-mistakes --yolo off --branch-prefix fix/ --backend orca 2>&1)
     status=$?
     expect_code 0 "$status" "an Orca allowlist without a source should still spawn"$'\n'"$out"
     if [ "$allowlist" = named ]; then

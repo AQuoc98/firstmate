@@ -44,7 +44,8 @@
 #   no-mistakes-prod-only is a registry policy rather than a task mode and is
 #   refused as a flag value.
 #   --branch-prefix is the optional prefix selected at intake for this ship's
-#   immutable branch, defaulting to "fm/". It must agree with the branch recorded
+#   immutable branch; if omitted the project's registered prefix is required.
+#   It must agree with the branch recorded
 #   in the brief, and is refused on scouts, secondmates, and relaunches. When the
 #   selected branch does not match the project's registered prefix, the spawn
 #   prints a one-line deviation notice and continues, because the registered
@@ -1062,7 +1063,7 @@ INHERIT_OVERRIDE=
 BACKEND_ARG=
 MODE=
 YOLO=
-BRANCH_PREFIX=fm/
+BRANCH_PREFIX=
 TRACEPARENT_ARG=
 HARNESS_SET=0
 MODEL_SET=0
@@ -2331,6 +2332,8 @@ fm_task_id_creation_valid "$ID" || {
   exit 2
 }
 if [ "$RELAUNCH" -eq 0 ] && [ "$KIND" = ship ]; then
+  BRANCH_PROJECT=$(basename "${POS[1]:-}")
+  BRANCH_PREFIX=$(fm_resolve_ship_branch_prefix "$FM_ROOT" "$BRANCH_PROJECT" "$BRANCH_PREFIX_SET" "$BRANCH_PREFIX") || exit 1
   BRANCH="$BRANCH_PREFIX$ID"
   if ! git check-ref-format --branch "$BRANCH" >/dev/null 2>&1; then
     echo "error: --branch-prefix and task id must form a valid git branch (got '$BRANCH')" >&2
@@ -2678,7 +2681,7 @@ if [ "$RELAUNCH" -eq 1 ]; then
   CLOSES=$(fm_meta_get "$RELAUNCH_META" closes)
   if [ "$KIND" = ship ]; then
     BRANCH=$(fm_meta_get "$RELAUNCH_META" branch)
-    [ -n "$BRANCH" ] || BRANCH="fm/$ID"
+    [ -n "$BRANCH" ] || { echo "error: task $ID has no recorded ship branch; refusing to invent one" >&2; exit 1; }
     if ! git check-ref-format --branch "$BRANCH" >/dev/null 2>&1; then
       echo "error: task $ID has an invalid recorded ship branch '$BRANCH'" >&2
       exit 1
@@ -4740,7 +4743,7 @@ if [ "$KIND" = ship ]; then
       echo "error: branch mismatch for $ID: the brief says branch=$BRIEF_BRANCH but this spawn selected branch=$BRANCH" >&2
       exit 1
     }
-  elif [ "$BRANCH" != "fm/$ID" ]; then
+  else
     # A relaunch's branch comes from the meta record (--branch-prefix is refused
     # there), so a promoted scout whose brief never carried a Ship branch line
     # must relaunch on that recorded branch rather than be refused.
@@ -4750,8 +4753,6 @@ if [ "$KIND" = ship ]; then
       echo "error: $BRIEF records no ship branch; regenerate it with --branch-prefix before spawning $BRANCH" >&2
       exit 1
     fi
-  else
-    echo "warning: $BRIEF records no ship branch; defaulting to legacy branch $BRANCH" >&2
   fi
   if [ -z "$BRIEF_MODE" ]; then
     echo "warning: $BRIEF records no delivery contract line (scaffolded before ship briefs recorded one); launching on the explicit --mode $MODE - confirm its definition of done matches" >&2
@@ -4872,14 +4873,9 @@ if [ "$KIND" = ship ]; then
     [ "$(delivery_rigor_rank "$MODE")" -lt "$(delivery_rigor_rank "$STANDING_MODE")" ]; then
     echo "notice: $ID ships mode=$MODE while the standing posture for $PROJ_NAME is $STANDING_MODE - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state" >&2
   fi
-  # The registered ship-branch prefix (bin/fm-project-mode.sh) is the captain's
-  # answer to "should this project's branches read as firstmate-authored", so a
-  # spawn that ships the legacy fm/ prefix past a registered override is
-  # announced, not refused: the brief-vs-spawn agreement above already
-  # guarantees the worker's instructions match the branch this spawn selected.
-  STANDING_BRANCH=$("$FM_ROOT/bin/fm-project-mode.sh" --branch-prefix "$PROJ_NAME" 2>/dev/null) || STANDING_BRANCH=
-  if [ "$BRANCH" != "$STANDING_BRANCH$ID" ]; then
-    echo "notice: $ID ships branch=$BRANCH while $PROJ_NAME registers the ship-branch prefix '$STANDING_BRANCH' (branch $STANDING_BRANCH$ID) - the task's branch and PR will read as firstmate-authored; proceed only on a current explicit captain instruction or an intake judgment you can state" >&2
+  # A per-task typed prefix may differ from a registered project preference.
+  if STANDING_BRANCH=$("$FM_ROOT/bin/fm-project-mode.sh" --branch-prefix "$PROJ_NAME" 2>/dev/null) && [ "$BRANCH" != "$STANDING_BRANCH$ID" ]; then
+    echo "notice: $ID ships branch=$BRANCH while $PROJ_NAME registers the ship-branch prefix '$STANDING_BRANCH' (branch $STANDING_BRANCH$ID)" >&2
   fi
 fi
 

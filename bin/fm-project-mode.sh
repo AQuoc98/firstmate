@@ -2,10 +2,8 @@
 # Resolve a project's REGISTERED delivery posture from the data/projects.md registry.
 # Default usage prints two words to stdout: "<mode> <yolo>" where mode is one of
 # no-mistakes|direct-PR|local-only and yolo is on|off.
-# --branch-prefix instead prints one value: the project's registered ship-branch
-# prefix, "fm/" when the project registers none, is unregistered, or the registry
-# is absent, so every existing installation keeps its current "fm/<task-id>"
-# branch names unchanged.
+# --branch-prefix prints the registered ship-branch prefix and exits 0, including
+# for an explicitly empty branch=. If none is registered it prints nothing and exits 1.
 # With --forge it prints one word instead: the project's registered forge,
 # none|gerrit|forgejo|external. The forge is asked for explicitly, so the
 # default output stays the same two words for every project, bound or not.
@@ -26,9 +24,9 @@
 # bin/fm-spawn.sh's PR-text agreement and by bin/fm-promote.sh.
 #
 # Registry line format (data/projects.md):
-#   - <name> - <desc> (added <date>)                                 -> no-mistakes off fm/  (legacy default)
-#   - <name> [<mode>] - <desc> (added <date>)                        -> <mode> off fm/
-#   - <name> [<mode> +yolo] - <desc> (added <date>)                  -> <mode> on fm/
+#   - <name> - <desc> (added <date>)                                 -> no-mistakes off, no branch prefix
+#   - <name> [<mode>] - <desc> (added <date>)                        -> <mode> off, no branch prefix
+#   - <name> [<mode> +yolo] - <desc> (added <date>)                  -> <mode> on, no branch prefix
 #   - <name> [<mode> +yolo branch=<prefix>] - <desc> (added <date>)  -> <mode> <yolo> <prefix>
 #   - <name> [<mode> forge=gerrit] - <desc> (added <date>)           -> <mode> off, --forge gerrit
 #   - <name> [<mode> forge=forgejo] - <desc> (added <date>)          -> <mode> <yolo>, --forge forgejo
@@ -38,8 +36,7 @@
 #   Bracket tokens are order-independent: +yolo, branch=<prefix>, forge=<value>, and
 #   pr=<value> are recognized by their own shape wherever they appear, and whichever token is
 #   left over is the mode. <prefix> must not contain a space; an empty override
-#   ("branch=") resolves to "" for a bare "<task-id>" ship branch instead of the
-#   legacy "fm/<task-id>".
+#   ("branch=") resolves to "" for a bare "<task-id>" ship branch.
 #
 # Registered modes:
 #   no-mistakes            full pipeline -> PR -> configured merge authority (default)
@@ -53,9 +50,7 @@
 #                          project as the remote-backed pipeline project it is.
 # yolo (orthogonal) = merge authority only: when on, firstmate merges green,
 #   in-scope work itself (AGENTS.md section 7).
-# branch=<prefix> (orthogonal) = overrides the "fm/" ship-branch prefix so a
-#   project's branch and PR do not read as firstmate-authored, e.g. for a
-#   third-party repo that does not use this tooling. Query it with
+# branch=<prefix> (orthogonal) = explicitly registers a ship-branch prefix. Query it with
 #   --branch-prefix; it never appears in the default "<mode> <yolo>" output, so
 #   existing mechanical callers are unaffected by its presence.
 # forge (orthogonal, and orthogonal to yolo too) = which forge the project's
@@ -111,7 +106,7 @@
 # itself. Not combined with --branch-prefix, which has no conditional-policy leg.
 #
 # An unknown/missing project or unknown mode falls back to "no-mistakes off" (or
-# "fm/" under --branch-prefix) and warns to stderr, so a typo never silently
+# its registered prefix under --branch-prefix) and warns to stderr, so a typo never silently
 # drops the gate. Other annotation tokens are ignored, as they always were, keyed
 # ones included: a `<key>=<value>` token whose key is none of `forge`, `branch`, and
 # `pr` resolves as it did before the forge existed, and in the mode slot it
@@ -151,7 +146,7 @@ NAME=${1:?usage: fm-project-mode.sh [--raw|--branch-prefix|--forge|--pr] <projec
 if [ ! -f "$REG" ]; then
   echo "warn: no registry at $REG; defaulting $NAME to no-mistakes off" >&2
   if [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then
-    echo "fm/"
+    exit 1
   elif [ "$WANT_FORGE" -eq 1 ]; then echo none
   elif [ "$WANT_PR" -eq 1 ]; then echo auto; else echo "no-mistakes off"; fi
   exit 0
@@ -159,7 +154,7 @@ fi
 
 # awk emits one "near <token>" line per keyed token whose key is a near miss of
 # `forge`, then "posture <mode> <yolo> <forge> <pr> <branch-prefix>" (branch-prefix
-# is the raw prefix, defaulting to "fm/"; forge is `none` or the whole
+# is the branch= token, or "-" when absent; forge is `none` or the whole
 # `forge=<value>` token and pr is `auto` or the whole `pr=<value>` token, so an
 # empty value survives the split), or nothing if the project is
 # absent. Every other token beside the mode is ignored, exactly as before either
@@ -188,7 +183,7 @@ parsed=$(awk -v n="$NAME" '
     if (substr($0, 1, plen) != prefix) next
     after = substr($0, plen + 1);
     if (after != "" && substr(after, 1, 2) != " [" && substr(after, 1, 3) != " - ") next
-    mode="no-mistakes"; yolo="off"; branch="fm/"; forge="none"; pr="auto";
+    mode="no-mistakes"; yolo="off"; branch="-"; forge="none"; pr="auto";
     if (substr(after, 1, 2) == " [") {
       s="";
       nk = split(after, rest, " ");
@@ -202,7 +197,7 @@ parsed=$(awk -v n="$NAME" '
       mode_set = 0
       for (j=1; j<=k; j++) {
         if (a[j]=="+yolo") { yolo="on"; continue }
-        if (a[j] ~ /^branch=/) { branch = substr(a[j], 8); continue }
+        if (a[j] ~ /^branch=/) { branch = a[j]; continue }
         if (a[j] ~ /^forge=/) { forge = a[j]; continue }
         if (a[j] ~ /^pr=/) { pr = a[j]; continue }
         if (a[j] ~ /^[^=]+=/) {
@@ -224,7 +219,7 @@ parsed=$(awk -v n="$NAME" '
 if [ -z "$parsed" ]; then
   echo "warn: project \"$NAME\" not in registry; defaulting to no-mistakes off" >&2
   if [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then
-    echo "fm/"
+    exit 1
   elif [ "$WANT_FORGE" -eq 1 ]; then echo none
   elif [ "$WANT_PR" -eq 1 ]; then echo auto; else echo "no-mistakes off"; fi
   exit 0
@@ -248,11 +243,12 @@ forge=${rest_forge:-none}
 pr=${rest_pr:-auto}
 case "$mode" in
   no-mistakes|direct-PR|local-only|no-mistakes-prod-only) ;;
-  *) echo "warn: unknown mode \"$mode\" for $NAME; defaulting to no-mistakes off" >&2; mode=no-mistakes; yolo=off; branch=fm/ ;;
+  *) echo "warn: unknown mode \"$mode\" for $NAME; defaulting to no-mistakes off" >&2; mode=no-mistakes; yolo=off ;;
 esac
 case "$yolo" in on|off) ;; *) yolo=off ;; esac
 if [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then
-  echo "$branch"
+  [ "$branch" != "-" ] || exit 1
+  printf '%s\n' "${branch#branch=}"
   exit 0
 fi
 

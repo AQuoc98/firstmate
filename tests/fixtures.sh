@@ -376,6 +376,7 @@ SH
 fm_test_spawn_home() {
   local home=$1 harness=${2-}
   mkdir -p "$home/data" "$home/projects" "$home/state" "$home/config"
+  [ -e "$home/data/projects.md" ] || printf '%s\n' '- project [no-mistakes branch=fm/] - test fixture' > "$home/data/projects.md"
   touch "$home/state/.last-watcher-beat"
   if [ -n "$harness" ]; then
     printf '%s\n' "$harness" > "$home/config/crew-harness"
@@ -393,6 +394,8 @@ $intent
 
 ## Firstmate spec
 Exercise the spawn behavior under test.
+
+Ship branch: fm/$id
 EOF
 }
 

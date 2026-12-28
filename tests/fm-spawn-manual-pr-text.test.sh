@@ -26,7 +26,7 @@ make_case() {
   FAKEBIN_DIR=$(make_spawn_fakebin "$CASE_DIR/fake")
   mkdir -p "$HOME_DIR/data" "$HOME_DIR/projects" "$HOME_DIR/state" "$HOME_DIR/config"
   printf 'codex\n' > "$HOME_DIR/config/crew-harness"
-  printf -- '- project [%s] - fixture (added 2026-01-01)\n' "$tokens" > "$HOME_DIR/data/projects.md"
+  printf -- '- project [%s branch=fix/] - fixture (added 2026-01-01)\n' "$tokens" > "$HOME_DIR/data/projects.md"
   touch "$HOME_DIR/state/.last-watcher-beat"
   git init --quiet -b main "$PROJECT_DIR"
   printf 'base\n' > "$PROJECT_DIR/README.md"

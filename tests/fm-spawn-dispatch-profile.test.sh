@@ -176,6 +176,21 @@ assert_meta_profile() {
   assert_grep "effort=$effort" "$meta" "meta missing effort=$effort"
 }
 
+test_typed_unregistered_ship_branch() {
+  local rec id out status
+  id=typed-branch-z1
+  rec=$(make_spawn_case typed-branch claude "$id")
+  read_case_record "$rec"
+  : > "$HOME_DIR/data/projects.md"
+  printf '# Task\n## Captain\x27s intent\nFix this issue.\n\n## Firstmate spec\nKeep it focused.\n\nShip branch: fix/%s\n' "$id" > "$HOME_DIR/data/$id/brief.md"
+  out=$(run_ship_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR" --branch-prefix fix/ 2>&1)
+  status=$?
+  expect_code 0 "$status" "unregistered typed ship should launch: $out"
+  grep -Fxq "branch=fix/$id" "$HOME_DIR/state/$id.meta" || fail "typed branch was not recorded"
+  grep -Fxq "Ship branch: fix/$id" "$HOME_DIR/data/$id/brief.md" || fail "typed branch was not in the brief"
+  pass "unregistered typed ship launches and records its branch"
+}
+
 test_no_profile_keeps_claude_profile_defaults() {
   local rec id out status expected launch
   id=profile-off-z1
@@ -2644,7 +2659,7 @@ test_worker_launch_delivers_role_scope() {
       if [ "$kind" = scout ]; then
         FM_HOME="$HOME_DIR" "$ROOT/bin/fm-brief.sh" "$id" arbitrary-project-name --scout >/dev/null || fail "scout scaffold failed"
       else
-        FM_HOME="$HOME_DIR" "$ROOT/bin/fm-brief.sh" "$id" arbitrary-project-name --mode "$kind" >/dev/null || fail "$kind scaffold failed"
+        FM_HOME="$HOME_DIR" "$ROOT/bin/fm-brief.sh" "$id" arbitrary-project-name --mode "$kind" --branch-prefix fix/ >/dev/null || fail "$kind scaffold failed"
       fi
       brief="$HOME_DIR/data/$id/brief.md"
       content=$(cat "$brief")
@@ -2660,6 +2675,8 @@ SH
     chmod +x "$FAKEBIN_DIR/codex"
     if [ "$kind" = scout ]; then
       out=$(run_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR" --scout)
+    elif [ "$brief_kind" = scaffold ]; then
+      out=$(run_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR" --mode "$kind" --yolo off --branch-prefix fix/)
     else
       out=$(run_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR" --mode "$kind" --yolo off)
     fi
@@ -3015,6 +3032,7 @@ test_codex_permission_does_not_change_other_harnesses() {
   pass "Codex restricted mode leaves other harness launch flags unchanged"
 }
 
+test_typed_unregistered_ship_branch
 test_codex_permission_modes
 test_codex_permission_invalid_refuses_before_mutation
 test_codex_permission_does_not_change_other_harnesses

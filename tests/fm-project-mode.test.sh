@@ -49,6 +49,69 @@ run_forge() {
   FM_DATA_OVERRIDE="$DATA" "$PROJECT_MODE" --forge "$1" 2>/dev/null
 }
 
+if FM_DATA_OVERRIDE="$DATA" "$PROJECT_MODE" --branch-prefix absent > "$TMP_ROOT/branch.out" 2>/dev/null; then
+  fail "an unregistered project must report no registered branch prefix"
+fi
+[ ! -s "$TMP_ROOT/branch.out" ] || fail "an unregistered project emitted a branch prefix"
+FM_DATA_OVERRIDE="$DATA" "$PROJECT_MODE" --branch-prefix hand-first > "$TMP_ROOT/branch.out" 2>/dev/null || fail "an explicitly empty branch prefix must be registered"
+[ "$(cat "$TMP_ROOT/branch.out")" = "" ] || fail "an explicitly empty branch prefix changed"
+pass "fm-project-mode: absent and explicitly empty branch prefixes are distinguishable"
+
+branch_home="$TMP_ROOT/branch-home"
+mkdir -p "$branch_home/data"
+cat > "$branch_home/data/projects.md" <<'EOF'
+- legacy [direct-PR branch=fm/] - deliberate legacy prefix
+- bare [direct-PR branch=] - deliberate bare branch
+- release [direct-PR branch=release/] - deliberate unusual prefix
+EOF
+for invalid in missing fm/; do
+  args=()
+  [ "$invalid" = missing ] || args=(--branch-prefix "$invalid")
+  out=$(FM_HOME="$branch_home" "$ROOT/bin/fm-brief.sh" reject unregistered --mode local-only "${args[@]}" 2>&1)
+  rc=$?
+  [ "$rc" -ne 0 ] || fail "unregistered prefix $invalid was accepted"
+  assert_contains "$out" 'feat/' "refusal must name accepted types"
+  assert_contains "$out" 'unregistered' "refusal must name project"
+done
+for row in 'typed unregistered fix/ fix/typed' 'legacy legacy - fm/legacy' 'bare bare - bare' 'release release - release/release'; do
+  read -r id project prefix branch <<< "$row"
+  args=()
+  [ "$prefix" = - ] || args=(--branch-prefix "$prefix")
+  out=$(FM_HOME="$branch_home" "$ROOT/bin/fm-brief.sh" "$id" "$project" --mode local-only "${args[@]}" 2>&1) || fail "brief $id refused: $out"
+  grep -Fxq "Ship branch: $branch" "$branch_home/data/$id/brief.md" || fail "brief $id has wrong branch"
+done
+pass "fm-brief: typed and deliberately registered prefixes resolve; absent and unregistered fm/ refuse"
+
+for row in 'prom-missing unregistered - refused' 'prom-fm unregistered fm/ refused' 'prom-typed unregistered fix/ fix/prom-typed' 'prom-legacy legacy - fm/prom-legacy' 'prom-bare bare - prom-bare' 'prom-release release - release/prom-release'; do
+  read -r id project prefix branch <<< "$row"
+  mkdir -p "$branch_home/state" "$branch_home/data/$id"
+  printf 'window=fm-%s\nkind=scout\nproject=/projects/%s\nworktree=/unused\n' "$id" "$project" > "$branch_home/state/$id.meta"
+  cat > "$branch_home/data/$id/brief.md" <<'EOF'
+# Task
+## Captain's intent
+Fix the issue.
+
+## Firstmate spec
+Keep the fix focused.
+
+# Setup
+You are in a disposable git worktree of project, at a detached HEAD on a clean copy of its base branch.
+EOF
+  args=()
+  [ "$prefix" = - ] || args=(--branch-prefix "$prefix")
+  out=$(FM_HOME="$branch_home" "$ROOT/bin/fm-promote.sh" "$id" --mode direct-PR --yolo off "${args[@]}" 2>&1)
+  rc=$?
+  if [ "$branch" = refused ]; then
+    [ "$rc" -ne 0 ] || fail "promotion $id accepted an invalid prefix"
+    assert_contains "$out" 'feat/' "promotion refusal must name accepted types"
+    assert_contains "$out" "$project" "promotion refusal must name project"
+  else
+    [ "$rc" -eq 0 ] || fail "promotion $id refused: $out"
+    grep -Fxq "branch=$branch" "$branch_home/state/$id.meta" || fail "promotion $id recorded the wrong branch"
+  fi
+done
+pass "fm-promote: typed and deliberately registered prefixes resolve; absent and unregistered fm/ refuse"
+
 [ "$(run_mode legacy)" = "no-mistakes off" ] || fail "legacy entry's default output changed: $(run_mode legacy)"
 [ "$(run_forge legacy)" = "none" ] || fail "an entry with no forge token must report forge none: $(run_forge legacy)"
 [ "$(run_mode flagged)" = "direct-PR on" ] || fail "flagged entry's mode/yolo output changed: $(run_mode flagged)"

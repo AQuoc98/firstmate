@@ -13,9 +13,7 @@
 # For local-only tasks, the first accepted done head is latched as exactly one
 # local_done_head= full commit id in the live task metadata. Observing done again
 # never changes that identity. Revised work needs a new task/approval record.
-# The optional third argument is the task's full ship-branch name (a project's
-# registered prefix may replace the legacy `fm/` one); it defaults to `fm/<task-id>`
-# and is the immutable task branch rendered in every delivery contract.
+# The third argument is the task's required full immutable ship-branch name.
 # The optional fifth argument is the task's base branch from bin/fm-brief.sh
 # --base-branch; empty means the repository default. A named base is the branch
 # the worker starts from and never pushes to: a pull-request mode targets it
@@ -159,6 +157,31 @@
 . "$(d=${BASH_SOURCE[0]%/*}; [ "$d" != "${BASH_SOURCE[0]}" ] || d=.; cd "${d:-/}" && pwd)/fm-brief-heading-lib.sh"
 # shellcheck source=bin/fm-external-review-lib.sh
 . "$(d=${BASH_SOURCE[0]%/*}; [ "$d" != "${BASH_SOURCE[0]}" ] || d=.; cd "${d:-/}" && pwd)/fm-external-review-lib.sh"
+
+fm_resolve_ship_branch_prefix() { # <code-root> <project> <explicit-flag> <prefix>
+  local root=$1 project=$2 explicit=$3 prefix=$4 registered='' have_registered=0
+  if registered=$("$root/bin/fm-project-mode.sh" --branch-prefix "$project" 2>/dev/null); then
+    have_registered=1
+  fi
+  if [ "$explicit" -eq 0 ]; then
+    if [ "$have_registered" -eq 1 ]; then
+      printf '%s\n' "$registered"
+      return 0
+    fi
+    prefix='<not supplied>'
+  else
+    case "$prefix" in
+      feat/|fix/|refactor/|perf/|style/|test/|docs/|build/|ops/|chore/)
+        printf '%s\n' "$prefix"; return 0 ;;
+    esac
+    if [ "$have_registered" -eq 1 ] && [ "$prefix" = "$registered" ]; then
+      printf '%s\n' "$prefix"
+      return 0
+    fi
+  fi
+  echo "error: project '$project' branch prefix '$prefix' is not accepted; use feat/, fix/, refactor/, perf/, style/, test/, docs/, build/, ops/, or chore/, or register branch=<prefix> in data/projects.md to deliberately allow another prefix" >&2
+  return 1
+}
 
 fm_brief_worker_role() {  # <state-dir> <task-id> <code-root>
   local state=$1 task_id=$2 root=$3
@@ -308,10 +331,11 @@ fm_brief_base_branches() {  # <brief>
   ' "$1"
 }
 
-fm_ship_rule_one() {  # <no-mistakes|direct-PR|local-only> <task-id> [branch] [<forge>] [<base>]
+fm_ship_rule_one() {  # <no-mistakes|direct-PR|local-only> <task-id> <branch> [<forge>] [<base>]
   local mode=$1 id=$2 forge=${4:-none} base=${5:-}
   # shellcheck disable=SC2016  # literal backticks in rendered prose must stay unexpanded
-  local branch=${3:-fm/$id} target='the default branch' landing='the merge into local `main`'
+  local branch=${3:-} target='the default branch' landing='the merge into local `main`'
+  [ -n "$branch" ] || { echo "error: ship branch required for $id" >&2; return 1; }
   fm_forge_valid_for_mode "$forge" "$mode" fm_ship_rule_one || return 1
   fm_base_branch_valid "$base" "$mode" "$forge" fm_ship_rule_one || return 1
   if [ -n "$base" ]; then
@@ -574,9 +598,10 @@ If you deliberately keep the PR a draft, append \`paused [at=<epoch>]: {why the 
 EOF
 }
 
-fm_dod_block() {  # <mode> <task-id> [branch] [<forge>] [<base>] [<consent>] [<pr>] [<closes>]
+fm_dod_block() {  # <mode> <task-id> <branch> [<forge>] [<base>] [<consent>] [<pr>] [<closes>]
   local mode=$1 id=$2 forge=${4:-none} base=${5:-} consent=${6:-} pr=${7:-auto} closes=${8:-}
-  local branch=${3:-fm/$id} pr_base='' nm_base='' nm_closes='' nm_closes_manual='' contract_closes='' base_q contract_forge='' contract_consent='' forge_cli=gh-axi draft_check adapter
+  local branch=${3:-} pr_base='' nm_base='' nm_closes='' nm_closes_manual='' contract_closes='' base_q contract_forge='' contract_consent='' forge_cli=gh-axi draft_check adapter
+  [ -n "$branch" ] || { echo "error: ship branch required for $id" >&2; return 1; }
   # shellcheck disable=SC2016  # literal backticks in rendered prose must stay unexpanded
   local lo_track='Keep your branch a clean fast-forward onto the current default branch - if `main` has advanced, rebase onto it so the eventual merge stays a fast-forward.'
   # shellcheck disable=SC2016

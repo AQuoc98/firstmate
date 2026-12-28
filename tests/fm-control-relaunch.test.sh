@@ -247,6 +247,7 @@ EOF
     echo "project=$proj"
     echo "harness=$harness"
     echo "kind=ship"
+    echo "branch=fm/$id"
     echo "mode=no-mistakes"
     echo "yolo=off"
     echo "tasktmp=/tmp/fm-$id"
@@ -409,6 +410,7 @@ test_same_harness_relaunch_keeps_identity_and_reuses_the_endpoint() {
   [ "$(meta_field "$dir" rl1 worktree)" = "$dir/wt" ] \
     || fail "the worktree must be reused, not reallocated"
   [ "$(meta_field "$dir" rl1 kind)" = ship ] || fail "kind must survive the relaunch"
+  [ "$(meta_field "$dir" rl1 branch)" = fm/rl1 ] || fail "recorded legacy branch must survive the relaunch"
   [ "$(meta_field "$dir" rl1 project)" = "$dir/proj" ] || fail "project must survive the relaunch"
   gen_after=$(meta_field "$dir" rl1 busy_gen)
   [ -n "$gen_after" ] && [ "$gen_after" != "$gen_before" ] \
@@ -2103,7 +2105,7 @@ test_spawn_relaunch_of_promoted_scout_uses_the_recorded_branch() {
   local dir out
   dir=$(new_case promotebranch rl42)
   add_ship_task "$dir" rl42 claude
-  printf 'branch=fix/rl42\n' >> "$dir/home/state/rl42.meta"
+  sed -i.bak 's|^branch=.*|branch=fix/rl42|' "$dir/home/state/rl42.meta"
   printf 'zsh' > "$dir/fake/command"
   out=$(run_spawn "$dir" rl42 --relaunch)
   assert_contains "$out" "spawned rl42" "the relaunch should complete on the recorded branch"
@@ -2120,6 +2122,7 @@ test_promoted_scout_relaunch_receives_the_current_delivery_contract() {
     id="rl-promoted-${mode}"
     dir=$(new_case "promoted-scout-$mode" "$id")
     home="$dir/home"
+    printf '%s\n' '- proj [branch=fm/] - fixture (added 2026-01-01)' > "$home/data/projects.md"
     fm_git_worktree "$dir/proj" "$dir/wt" "task-$id"
     FM_HOME="$home" "$BRIEF" "$id" firstmate --scout >/dev/null \
       || fail "$mode: could not scaffold the scout brief"
@@ -3153,6 +3156,7 @@ EOF
     echo "project=$proj"
     echo "harness=claude"
     echo "kind=ship"
+    echo "branch=fm/$id"
     echo "mode=no-mistakes"
     echo "yolo=off"
     echo "tasktmp=/tmp/fm-$id"
@@ -3354,6 +3358,7 @@ rex_claude_case() {  # <name> <id> <recorded-harness> <recorded-claude-session-i
     echo "project=$dir/proj"
     echo "harness=$harness"
     echo "kind=ship"
+    echo "branch=fm/$id"
     echo "mode=no-mistakes"
     echo "yolo=off"
     echo "tasktmp=/tmp/fm-$id"

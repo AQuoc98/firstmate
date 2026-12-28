@@ -234,15 +234,16 @@ test_help_includes_entire_header() {
   pass "fm-brief.sh: --help renders the complete header"
 }
 
-# Registry with one project per delivery mode. fm-brief.sh no longer reads it -
-# the ship mode arrives as an explicit flag - so this fixture exists to prove the
-# scaffold ignores the registered posture (test_ship_mode_is_explicit_not_registry).
+# Registry fixture for tests not concerned with branch selection.
 write_registry() {
   local home=$1
   mkdir -p "$home/data"
   cat > "$home/data/projects.md" <<'EOF'
-- direct-proj [direct-PR] - fixture for direct-PR mode (added 2026-07-01)
-- local-proj [local-only] - fixture for local-only mode (added 2026-07-01)
+- direct-proj [direct-PR branch=fm/] - fixture for direct-PR mode (added 2026-07-01)
+- local-proj [local-only branch=fm/] - fixture for local-only mode (added 2026-07-01)
+- some-proj [branch=fm/] - fixture
+- firstmate [branch=fm/] - fixture
+- alpha [branch=fm/] - fixture
 EOF
 }
 
@@ -288,6 +289,7 @@ test_ship_modes_generate_clean_briefs() {
 test_forge_selection_renders_correct_cli() {
   local home brief out rc
   home="$TMP_ROOT/forge-home"
+  write_registry "$home"
   mkdir -p "$home/data"
 
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-forge-default some-proj --mode direct-PR >/dev/null 2>&1 \
@@ -363,6 +365,7 @@ ROWS
 test_forge_external_renders_the_review_rail() {
   local home brief out rc
   home="$TMP_ROOT/forge-external-home"
+  write_registry "$home"
   mkdir -p "$home/data" "$home/config"
   out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-ext-noadapter some-proj --mode direct-PR --forge external 2>&1); rc=$?
   expect_code 1 "$rc" "--forge external without an adapter must be refused"
@@ -454,7 +457,7 @@ test_ship_mode_is_explicit_not_registry() {
     "explicit no-mistakes brief did not render the pipeline definition of done"
 
   # An unregistered project is not a blocker either, because nothing is looked up.
-  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-explicit-a6 never-registered --mode local-only >/dev/null 2>&1 \
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-explicit-a6 never-registered --mode local-only --branch-prefix fix/ >/dev/null 2>&1 \
     || fail "unregistered project should still scaffold from the explicit mode"
   grep -qx "Delivery contract: mode=local-only" "$home/data/brief-explicit-a6/brief.md" \
     || fail "unregistered project did not honour the explicit --mode"
@@ -519,6 +522,7 @@ test_faster_paths_use_configured_authority_without_stacked_review() {
 test_pr_based_dod_requires_non_draft() {
   local home mode id brief
   home="$TMP_ROOT/draft-dod-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   for mode in no-mistakes direct-PR local-only; do
     id="brief-draft-$mode"
@@ -546,6 +550,7 @@ test_pr_based_dod_requires_non_draft() {
 test_no_mistakes_dod_wording() {
   local home id brief spelling
   home="$TMP_ROOT/wording-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   id="brief-wording-b1"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode no-mistakes >/dev/null 2>&1
@@ -602,6 +607,7 @@ test_no_mistakes_dod_wording() {
 test_no_mistakes_dod_green_detection() {
   local home id brief
   home="$TMP_ROOT/green-detection-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   id="brief-green-b1"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode no-mistakes >/dev/null 2>&1
@@ -625,6 +631,7 @@ test_no_mistakes_dod_green_detection() {
 test_ask_user_escalation_format() {
   local home id brief mode other_id other_brief
   home="$TMP_ROOT/ask-user-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   id="brief-ask-user-d1"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode no-mistakes >/dev/null 2>&1
@@ -681,6 +688,7 @@ test_ask_user_escalation_format() {
 test_ship_project_memory_wording() {
   local home id brief
   home="$TMP_ROOT/project-memory-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   id="brief-memory-c1"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode no-mistakes >/dev/null 2>&1
@@ -704,6 +712,7 @@ test_ship_project_memory_wording() {
 test_herdr_lab_contract_is_explicit_and_complete() {
   local home id brief
   home="$TMP_ROOT/herdr-lab-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   id="brief-herdr-lab-d1"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" firstmate --mode no-mistakes --herdr-lab >/dev/null 2>&1
@@ -753,6 +762,7 @@ test_herdr_lab_contract_quotes_foreign_firstmate_path() {
 test_herdr_lab_omission_is_loud_for_ship_and_scout() {
   local home id brief
   home="$TMP_ROOT/herdr-gate-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   for kind in ship scout; do
     id="brief-herdr-gate-$kind"
@@ -778,6 +788,7 @@ test_herdr_lab_omission_is_loud_for_ship_and_scout() {
 test_crewmate_scaffolds_open_with_status_then_work() {
   local home id brief second lead next count
   home="$TMP_ROOT/opening-home"
+  write_registry "$home"
   mkdir -p "$home/data" "$home/config"
   : > "$home/config/brief-status-first"
   for kind in ship scout; do
@@ -814,6 +825,7 @@ test_crewmate_scaffolds_open_with_status_then_work() {
 test_status_first_opening_is_off_by_default() {
   local home id brief
   home="$TMP_ROOT/opening-off-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   for kind in ship scout; do
     id="brief-opening-off-$kind"
@@ -841,6 +853,7 @@ test_status_first_opening_is_off_by_default() {
 test_documented_global_replace_leaves_the_herdr_gate_intact() {
   local home id brief kind count content filled body spec
   home="$TMP_ROOT/task-fill-site-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   body='Restart the herdr session, then profile it'
   spec='Use the isolated lab helper for every lifecycle call'
@@ -1104,6 +1117,7 @@ test_herdr_lab_contract_applies_to_scouts_but_not_secondmates() {
 test_pause_verb_override_renders_all_brief_scaffolds() {
   local home kind id brief append now epoch templates template line signals
   home="$TMP_ROOT/pause-verb-home"
+  write_registry "$home"
   mkdir -p "$home/data"
 
   for kind in ship:no-mistakes ship:direct-PR ship:local-only scout secondmate; do
@@ -1191,6 +1205,7 @@ SIGNALS
 test_ship_and_scout_teach_validation_round_pause() {
   local home kind id brief
   home="$TMP_ROOT/validation-round-pause-home"
+  write_registry "$home"
   mkdir -p "$home/data" "$home/config"
   : > "$home/config/wait-no-turns"
 
@@ -1227,6 +1242,7 @@ test_ship_and_scout_teach_validation_round_pause() {
 test_scout_and_secondmate_load_decision_hold_policy() {
   local home scout charter
   home="$TMP_ROOT/decision-policy-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   FM_HOME="$home" FM_ROOT_OVERRIDE="$ROOT" \
     "$ROOT/bin/fm-brief.sh" sample-investigation sample --scout >/dev/null 2>&1
@@ -1334,6 +1350,7 @@ test_scout_and_secondmate_scaffold() {
 test_inbox_listing_command_is_safe_on_empty_inbox() {
   local home brief cmd inbox shell_name out status
   home="$TMP_ROOT/inbox-listing-home"
+  write_registry "$home"
   mkdir -p "$home/data" "$home/config"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-inbox-list some-proj --mode no-mistakes >/dev/null 2>&1 \
     || fail "fm-brief.sh ship scaffold exited non-zero"
@@ -1366,6 +1383,7 @@ test_inbox_listing_command_is_safe_on_empty_inbox() {
 test_workers_wait_without_spending_turns() {
   local home id brief
   home="$TMP_ROOT/wait-home"
+  write_registry "$home"
   mkdir -p "$home/data" "$home/config"
   : > "$home/config/wait-no-turns"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-wait-ship some-proj --mode no-mistakes >/dev/null 2>&1 \
@@ -1408,6 +1426,7 @@ test_workers_wait_without_spending_turns() {
 test_wait_no_turns_absent_keeps_the_previous_brief() {
   local home brief
   home="$TMP_ROOT/wait-off"
+  write_registry "$home"
   mkdir -p "$home/data"
   [ ! -e "$home/config/wait-no-turns" ]
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-wait-off some-proj --mode no-mistakes >/dev/null 2>&1 \
@@ -1425,6 +1444,7 @@ test_wait_no_turns_absent_keeps_the_previous_brief() {
 test_inbox_guidance_explains_marked_body_terminator() {
   local home brief kind id
   home="$TMP_ROOT/inbox-guidance"
+  write_registry "$home"
   for kind in no-mistakes scout secondmate; do
     id="inbox-$kind"
     case "$kind" in
@@ -1454,11 +1474,12 @@ test_inbox_guidance_explains_marked_body_terminator() {
 test_worker_role_scope() {
   local kind home brief
   home="$TMP_ROOT/worker-role"
+  write_registry "$home"
   for kind in no-mistakes direct-PR local-only scout; do
     if [ "$kind" = scout ]; then
       FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$kind" arbitrary-project-name --scout >/dev/null || fail "scout scaffold failed"
     else
-      FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$kind" arbitrary-project-name --mode "$kind" >/dev/null || fail "$kind scaffold failed"
+      FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$kind" arbitrary-project-name --mode "$kind" --branch-prefix fix/ >/dev/null || fail "$kind scaffold failed"
     fi
     brief="$home/data/$kind/brief.md"
     assert_no_grep '# Current worker role contract' "$brief" "$kind scaffolded a second owner of the role scope fm-spawn.sh delivers"
@@ -1480,6 +1501,7 @@ test_worker_role_scope() {
 test_home_brief_include_is_appended_last() {
   local home config brief kind out rc last_heading task_count
   home="$TMP_ROOT/include-home"
+  write_registry "$home"
   config="$home/config"
   mkdir -p "$config"
 
@@ -1547,6 +1569,7 @@ test_home_brief_include_is_appended_last() {
 test_base_branch_is_rendered_and_bounded() {
   local home out rc brief base meta_base
   home="$TMP_ROOT/base-branch-home"
+  write_registry "$home"
   mkdir -p "$home/data"
   # shellcheck source=bin/fm-dod-lib.sh
   . "$ROOT/bin/fm-dod-lib.sh"
@@ -1638,6 +1661,7 @@ test_base_branch_is_rendered_and_bounded() {
 test_closes_is_rendered_only_when_set() {
   local home out rc brief id
   home="$TMP_ROOT/closes-home"
+  write_registry "$home"
   mkdir -p "$home/data"
 
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-closes-nm some-proj --mode no-mistakes --closes 8504 >/dev/null 2>&1 \
@@ -1688,9 +1712,7 @@ ROWS
   pass "fm-brief.sh: --closes renders only when set, names the Closes line under pr=manual, and refuses everything but a positive number"
 }
 
-# (a) An unregistered/default project - no --branch-prefix passed at all - must
-# keep every generated ship mode's branch on the legacy "fm/<task-id>" name, byte
-# for byte, so every existing firstmate installation is unaffected.
+# An unregistered project needs an explicit typed prefix in every delivery mode.
 test_ship_branch_prefix_defaults_to_legacy_fm() {
   local home id mode brief
   home="$TMP_ROOT/branch-prefix-default-home"
@@ -1698,13 +1720,16 @@ test_ship_branch_prefix_defaults_to_legacy_fm() {
   for id_mode in "brief-branch-nm-e1:no-mistakes" "brief-branch-dp-e2:direct-PR" "brief-branch-lo-e3:local-only"; do
     id=${id_mode%%:*}
     mode=${id_mode##*:}
-    FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode "$mode" >/dev/null 2>&1
+    if FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode "$mode" >/dev/null 2>&1; then
+      fail "$mode: missing prefix should be refused"
+    fi
+    FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode "$mode" --branch-prefix fix/ >/dev/null 2>&1 || fail "$mode: typed prefix should succeed"
     brief="$home/data/$id/brief.md"
     # shellcheck disable=SC2016  # literal backticks around the branch name must stay unexpanded
-    assert_grep "\`git checkout -b fm/$id --\`" "$brief" \
-      "$mode: omitting --branch-prefix must still create the legacy fm/<task-id> branch"
+    assert_grep "\`git checkout -b fix/$id --\`" "$brief" \
+      "$mode: typed prefix must select the branch"
   done
-  pass "fm-brief.sh: --branch-prefix omitted defaults every ship mode to fm/<task-id>"
+  pass "fm-brief.sh: every ship mode requires a typed or registered prefix"
 }
 
 # (b) + (c) A configured override must replace "fm/" everywhere the branch name is
@@ -1714,6 +1739,7 @@ test_ship_branch_prefix_override_is_consistent_across_modes() {
   local home id brief
   home="$TMP_ROOT/branch-prefix-override-home"
   mkdir -p "$home/data"
+  printf '%s\n' '- some-proj [branch=contrib/] - fixture' > "$home/data/projects.md"
 
   id="brief-branch-override-nm-e4"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode no-mistakes --branch-prefix 'contrib/' >/dev/null 2>&1
@@ -1762,6 +1788,7 @@ test_ship_branch_prefix_empty_override_yields_bare_task_id() {
   local home id brief
   home="$TMP_ROOT/branch-prefix-bare-home"
   mkdir -p "$home/data"
+  printf '%s\n' '- some-proj [branch=] - fixture' > "$home/data/projects.md"
   id="brief-branch-bare-e7"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode local-only --branch-prefix '' >/dev/null 2>&1
   brief="$home/data/$id/brief.md"
@@ -1805,13 +1832,13 @@ test_branch_prefix_value_is_validated() {
   out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-branchval-g1 some-proj --mode no-mistakes --branch-prefix 'bad prefix/' 2>&1)
   status=$?
   [ "$status" -ne 0 ] || fail "a space-containing --branch-prefix should be refused"
-  assert_contains "$out" "must not contain a space" "space-containing --branch-prefix did not explain why"
+  assert_contains "$out" "not accepted" "space-containing --branch-prefix did not explain why"
   assert_absent "$home/data/brief-branchval-g1/brief.md" "refused space-containing --branch-prefix still wrote a brief"
 
   out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" brief-branchval-g2 some-proj --mode no-mistakes --branch-prefix=-oops 2>&1)
   status=$?
   [ "$status" -ne 0 ] || fail "a dash-leading --branch-prefix should be refused"
-  assert_contains "$out" "must not start with '-'" "dash-leading --branch-prefix did not explain why"
+  assert_contains "$out" "not accepted" "dash-leading --branch-prefix did not explain why"
   assert_absent "$home/data/brief-branchval-g2/brief.md" "refused dash-leading --branch-prefix still wrote a brief"
 
   pass "fm-brief.sh: --branch-prefix value is validated against embedded spaces and a leading dash"
@@ -1824,6 +1851,7 @@ test_branch_prefix_command_is_shell_safe() {
   id='brief-branch-safe-g3'
   prefix="\$(touch\${IFS}$marker)"
   mkdir -p "$home/data"
+  printf '%s\n' "- some-proj [branch=$prefix] - fixture" > "$home/data/projects.md"
   FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "$id" some-proj --mode local-only --branch-prefix "$prefix" >/dev/null 2>&1 \
     || fail "a ref-format-valid metacharacter prefix should scaffold safely"
   brief="$home/data/$id/brief.md"
@@ -1848,6 +1876,7 @@ test_worker_role_scope
 test_crewmate_scaffolds_forbid_pool_administration() {
   local home id brief mode ship_rule scout_rule
   home="$TMP_ROOT/pool-admin-home"
+  write_registry "$home"
   mkdir -p "$home/data"
 
   for mode in no-mistakes direct-PR local-only; do

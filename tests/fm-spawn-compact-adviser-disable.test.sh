@@ -381,6 +381,7 @@ test_relaunch_rebuilds_the_switch() {
       echo "project=$proj"
       echo "harness=codex"
       echo "kind=ship"
+      echo "branch=fm/$id"
       echo "mode=no-mistakes"
       echo "yolo=off"
       echo "tasktmp=$dir/tasktmp"
