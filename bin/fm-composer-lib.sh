@@ -1575,6 +1575,38 @@ _fm_composer_row_is_cortex_status() {  # <trimmed-row>
   return 1
 }
 
+# _fm_composer_row_is_opencode_status_rail: 0 when the trimmed row is the
+# status rail OpenCode draws directly below its composer floor (the `╹▀▀▀`
+# row). Verified live on 1.18.31 (tests/fixtures/opencode-1.18.31-cwd) and on
+# 2.5.1 under Herdr (this task's capture, tests/fixtures/
+# opencode-2.5.1-status-rail): the cwd cell at the left, the token/context
+# counters, the `ctrl+p commands` key hint, and the model or quota notice.
+# Recognition needs THREE independent shape fingerprints together, so a
+# generic status line from another harness - `Working on request... esc to
+# interrupt`, or any row carrying only one of these cells - stays
+# unrecognised and the envelope above it stays stale:
+#   - a whitespace-delimited token carrying a filesystem slash (the cwd cell,
+#     e.g. `…/et-blueprin…/FDA-6701`);
+#   - a token/context counter cell (`50.8K`, `88.9K (85%)`), which needs the
+#     K/M/G suffix or the percentage so a typed `12 items` cannot qualify;
+#   - an OpenCode-owned marker: the `ctrl+p commands` hint, an `OpenCode
+#     <version>` model cell, or the quota/sign-in notice.
+# The predicate alone only claims a shape; the CALLER must anchor it to a
+# glyph-proven left-bar envelope whose floor row was found (see
+# _fm_composer_select_cursorless), because a rail is furniture for THAT
+# envelope and never a licence to demote a bare or box one.
+_fm_composer_row_is_opencode_status_rail() {  # <trimmed-row>
+  local row=$1
+  [ -n "$row" ] || return 1
+  printf '%s' "$row" \
+    | grep -qE '(^|[[:space:]])[^[:space:]]*/[^[:space:]]*([[:space:]]|$)' || return 1
+  printf '%s' "$row" \
+    | grep -qE '(^|[[:space:]])[0-9]+(\.[0-9]+)?[KMG]([[:space:]]+\([0-9]+%\))?([[:space:]]|$)|(^|[[:space:]])\([0-9]+%\)([[:space:]]|$)' \
+    || return 1
+  printf '%s' "$row" \
+    | grep -qE 'ctrl\+p[[:space:]]+commands|OpenCode[[:space:]]+[0-9]|quota' || return 1
+}
+
 # _fm_composer_row_is_braille_furniture: 0 when the row is non-blank and its
 # non-whitespace content is entirely braille cells (fm_composer_strip_braille
 # above) - an animation row that never counts as typed content and bounds a
@@ -2059,6 +2091,7 @@ _fm_composer_bare_rule_sandwich() {  # <plain-screen> <row>
 
 _fm_composer_select_cursorless() {  # <plain-screen> <screen> <styled>
   local plain=$1 screen=$2 styled=$3 generic=-1 next boundary raw trimmed glyph bare footer=0
+  local floor_found=0
   FM_COMPOSER_SELECTED_KIND=
   FM_COMPOSER_SELECTED_FIRST=-1
   FM_COMPOSER_SELECTED_LAST=-1
@@ -2164,6 +2197,7 @@ _fm_composer_select_cursorless() {  # <plain-screen> <screen> <styled>
       fm_composer_normalize_trim_var trimmed
       if _fm_composer_leftbar_floor_row "$trimmed"; then
         boundary=$next
+        floor_found=1
       fi
     fi
     # The same footer zone, read from the other side: rows this envelope's own
@@ -2172,6 +2206,23 @@ _fm_composer_select_cursorless() {  # <plain-screen> <screen> <styled>
     next=$((boundary + 1))
     if [ "$footer" = 1 ] && [ "$FM_COMPOSER_FOOTER_AFTER" = "$boundary" ]; then
       next=$((FM_COMPOSER_FOOTER_LAST + 1))
+    fi
+    # OpenCode draws a status rail directly below its composer floor (the `╹▀▀`
+    # row): the cwd cell, token/context counters, `ctrl+p commands`, and the
+    # model or quota notice. It is that envelope's own furniture, so the
+    # staleness probe resumes past it. The rail is admitted ONLY for a
+    # left-bar envelope whose floor row was found above, and only when the row
+    # matches all three of _fm_composer_row_is_opencode_status_rail's shape
+    # fingerprints, so a bare or box envelope, or a generic status line from
+    # another harness, can never be demoted by it.
+    if [ "$floor_found" = 1 ]; then
+      while :; do
+        raw=$(_fm_composer_screen_row "$next" "$plain")
+        trimmed=$raw
+        fm_composer_normalize_trim_var trimmed
+        _fm_composer_row_is_opencode_status_rail "$trimmed" || break
+        next=$((next + 1))
+      done
     fi
     raw=$(_fm_composer_screen_row "$next" "$plain")
     trimmed=$raw

@@ -1024,9 +1024,10 @@ test_matrix_opencode_leftbar_cwd_furniture() {
   # left-bar read is the verdict the tmux adapter supplies.
   assert_screen "opencode 1.18.31 idle cwd:branch furniture on tmux" empty "$CAPS_TMUX" "$screen" 14
   # Cursorless profiles see the same furniture through the plain, style-free
-  # recognition, until the version's separate status rail below the floor row
-  # (which the classifier does not own here) invalidates the shape on a full
-  # capture; the cropped composer tail pins the furniture verdict itself.
+  # recognition. The version's status rail below the floor row is that
+  # envelope's own furniture, so the FULL capture now proves the composer
+  # empty; the cropped composer tail pins the furniture verdict itself.
+  assert_screen "opencode 1.18.31 cwd furniture full capture on herdr" empty "$CAPS_STYLED" "$screen"
   composer=$(printf '%s\n' "$screen" | tail -n 9 | head -n 6)
   assert_screen "opencode 1.18.31 cwd furniture on herdr" empty "$CAPS_STYLED" "$composer"
   assert_screen "opencode 1.18.31 cwd furniture on zellij" empty "$CAPS_STYLED_NOID" "$composer"
@@ -1153,6 +1154,35 @@ test_matrix_opencode_leftbar_cwd_furniture() {
   typed="$(head -n 2 <<< "$composer")"$'\n'"${typed_row}"$'\n'"$(tail -n 3 <<< "$composer")"
   assert_screen "opencode lone slash typed above the short cwd rail stays pending on tmux" pending "$CAPS_TMUX" "$typed" 2
   pass "matrix: opencode 1.18.31's right-aligned cwd:branch furniture reads empty; left-edge text stays pending"
+}
+
+test_matrix_opencode_leftbar_status_rail() {
+  # OpenCode 2.5.1 under Herdr draws a status rail directly below the composer
+  # floor row: the cwd cell, the token/context counters, `ctrl+p commands`, and
+  # the model or quota notice. The live pane read `unknown`, which parked
+  # fm-control.sh's exit and review rejects. Built from the note's capture text
+  # (fixtures/opencode-2.5.1-status-rail/), never from a live Herdr session.
+  local fixture screen typed generic
+  fixture="$ROOT/tests/fixtures/opencode-2.5.1-status-rail/opencode-2.5.1-idle-status-rail.ansi"
+  screen=$(<"$fixture")
+  # The rail is furniture for the glyph-proven left-bar envelope above it, so
+  # every cursorless profile proves the idle composer empty.
+  assert_screen "opencode 2.5.1 status rail on herdr" empty "$CAPS_STYLED" "$screen"
+  assert_screen "opencode 2.5.1 status rail on zellij" empty "$CAPS_STYLED_NOID" "$screen"
+  assert_screen "opencode 2.5.1 status rail on cmux/orca" empty "$CAPS_PLAIN" "$screen"
+  # Safety asymmetry: real typed content in the envelope stays pending even
+  # with the rail below it.
+  typed=$(printf '%s\n' "$screen" | sed "17s/.*/  $(printf '\342\224\203')  please review the diff/")
+  assert_screen "opencode 2.5.1 typed content above the status rail stays pending" pending "$CAPS_STYLED" "$typed"
+  # Recognition needs all three shape fingerprints: a generic non-blank status
+  # line from another harness below the floor row still invalidates the
+  # envelope (unknown), never empty.
+  generic=$(printf '%s\n' "$screen" | sed '19s/.*/  Working on request... esc to interrupt/')
+  assert_screen "opencode 2.5.1 generic status line below the floor is unknown" unknown "$CAPS_STYLED" "$generic"
+  # A plain typed row where the rail would be is likewise not furniture.
+  typed=$(printf '%s\n' "$screen" | sed '19s/.*/  unsent reply to the captain/')
+  assert_screen "opencode 2.5.1 typed row below the floor is unknown" unknown "$CAPS_STYLED" "$typed"
+  pass "matrix: opencode 2.5.1's status rail reads empty; typed rows and foreign status lines stay unsafe"
 }
 
 test_matrix_opencode_leftbar_abs_cwd_furniture() {
@@ -1770,6 +1800,7 @@ test_matrix_pi_separated_needs_identity
 test_matrix_pi_dollar_status_footer_is_empty
 test_matrix_opencode_leftbar_signals
 test_matrix_opencode_leftbar_cwd_furniture
+test_matrix_opencode_leftbar_status_rail
 test_matrix_opencode_leftbar_abs_cwd_furniture
 test_matrix_grok_titled_bottom_border
 test_matrix_claude_titled_top_rule
