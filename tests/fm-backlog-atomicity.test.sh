@@ -2958,6 +2958,76 @@ test_teardown_refuses_a_symlinked_state_directory_at_entry() {
   pass "teardown refuses symlinked state before resource actions"
 }
 
+test_record_present_diagnostic_separates_missing_from_non_regular() (
+  local case_dir state message rc
+  case_dir="$TMP_ROOT/record-present-diagnostic"
+  state="$case_dir/home/state"
+  mkdir -p "$state/dir.meta"
+  printf 'window=x\n' > "$state/present.meta"
+  . "$ROOT/bin/fm-tasks-axi-lib.sh"
+  . "$ROOT/bin/fm-backlog-transition-lib.sh"
+
+  rc=0; FM_BACKLOG_TRANSITION_ERROR=
+  fm_backlog_record_present "$state/absent.meta" "task record" "$state" || rc=$?
+  [ "$rc" -eq 1 ] || fail "an absent task record was accepted (rc=$rc)"
+  message=$FM_BACKLOG_TRANSITION_ERROR
+  assert_contains "$message" "task record is missing at $state/absent.meta" \
+    "an absent task record was not reported as missing"
+  assert_not_contains "$message" "not a regular file" \
+    "an absent task record was still reported as a file-type problem"
+  assert_contains "$message" "retire through the registry path" \
+    "the missing-record diagnostic named no next step"
+
+  rc=0; FM_BACKLOG_TRANSITION_ERROR=
+  fm_backlog_record_present "$state/dir.meta" "task record" "$state" || rc=$?
+  [ "$rc" -eq 1 ] || fail "a directory in place of the task record was accepted (rc=$rc)"
+  message=$FM_BACKLOG_TRANSITION_ERROR
+  assert_contains "$message" "task record is not a regular file at $state/dir.meta" \
+    "a directory in place of the task record was not reported as non-regular"
+  assert_not_contains "$message" "is missing at" \
+    "a present directory was reported as a missing record"
+
+  rc=0; FM_BACKLOG_TRANSITION_ERROR=
+  fm_backlog_record_present "$state/present.meta" "task record" "$state" || rc=$?
+  [ "$rc" -eq 0 ] || fail "a present regular task record was refused (rc=$rc): $FM_BACKLOG_TRANSITION_ERROR"
+  [ -z "$FM_BACKLOG_TRANSITION_ERROR" ] \
+    || fail "an accepted task record left a diagnostic behind: $FM_BACKLOG_TRANSITION_ERROR"
+
+  if [ "$(id -u)" -ne 0 ]; then
+    printf 'window=x\n' > "$state/unreadable.meta"
+    chmod 000 "$state/unreadable.meta"
+    rc=0; FM_BACKLOG_TRANSITION_ERROR=
+    fm_backlog_record_present "$state/unreadable.meta" "task record" "$state" || rc=$?
+    [ "$rc" -eq 1 ] || fail "an unreadable task record was accepted (rc=$rc)"
+    assert_contains "$FM_BACKLOG_TRANSITION_ERROR" "task record is not readable at $state/unreadable.meta" \
+      "an unreadable task record was not reported as unreadable"
+    chmod 600 "$state/unreadable.meta"
+  fi
+  pass "record presence reports missing, non-regular, unreadable, and present records distinctly"
+)
+
+test_teardown_reports_a_missing_task_record_as_missing() {
+  local case_dir home id out rc=0
+  id=atomic-missing-record-b17
+  case_dir=$(make_home missing-record)
+  home=$(home_of "$case_dir")
+  # No state/<id>.meta exists, so the guarded path has no incarnation to
+  # validate. This must read as a missing record, not a file-type problem.
+  track_teardown_resource_actions "$case_dir"
+
+  out=$(run_teardown "$case_dir" "$id") || rc=$?
+  [ "$rc" -ne 0 ] || fail "teardown accepted a task whose record does not exist"
+  assert_contains "$out" "task record is missing at $home/state/$id.meta" \
+    "teardown did not report the absent task record as missing"
+  assert_not_contains "$out" "is not a regular file" \
+    "teardown still misdirected a missing record to a file-type problem"
+  assert_absent "$case_dir/backend-resource-action" \
+    "teardown acted on the endpoint of a record it does not have"
+  assert_absent "$case_dir/local-copy-resource-action" \
+    "teardown acted on a local copy of a record it does not have"
+  pass "teardown reports a missing task record as missing instead of as a non-regular file"
+}
+
 test_home_without_a_backlog_dispatches_and_completes() {
   local case_dir id out
   id=atomic-no-backlog-b12
@@ -3303,6 +3373,8 @@ test_recovery_leaves_a_captain_held_item_alone
 test_no_backlog_teardown_refuses_a_symlinked_task_record_at_entry
 test_teardown_rechecks_record_parent_after_lock_acquisition
 test_teardown_refuses_a_symlinked_state_directory_at_entry
+test_record_present_diagnostic_separates_missing_from_non_regular
+test_teardown_reports_a_missing_task_record_as_missing
 test_home_without_a_backlog_dispatches_and_completes
 test_spawn_refuses_a_special_file_tasks_config
 test_spawn_refuses_an_unsafe_tasks_config_before_exempting_a_missing_backlog
