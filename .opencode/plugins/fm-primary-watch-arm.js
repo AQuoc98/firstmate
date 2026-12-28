@@ -473,7 +473,26 @@ function spawnArm(paths, sessionID, client, predecessorArmPid = "") {
     settleReadiness(classification.kind === "actionable" ? "wake" : "failed");
     const predecessor = String(armChild.pid ?? "");
     if (classification.kind === "actionable") {
-      if (restorationInFlight) return;
+      handleActionable();
+      return;
+    }
+    if (restorationInFlight) {
+      setArmStatus("failed");
+      return;
+    }
+    void scheduleRetry(paths, sessionID, client, classification.message, predecessor);
+
+    function handleActionable() {
+      if (restorationInFlight) {
+        // A successor can fire while the preceding prompt is still pending.
+        // Preserve its wake and restore its successor after the earlier arm settles.
+        const previous = restorationInFlight;
+        void previous.finally(() => {
+          if (restorationInFlight === previous) restorationInFlight = null;
+          handleActionable();
+        }).catch(() => {});
+        return;
+      }
       retryFailures = 0;
       setArmStatus("wake");
       const restoration = restoreAfterActionableClose(paths, sessionID, client, predecessor);
@@ -494,13 +513,7 @@ function spawnArm(paths, sessionID, client, predecessorArmPid = "") {
           `watcher: FAILED - OpenCode could not deliver an actionable wake\n${String(error?.message ?? error)}`,
         );
       });
-      return;
     }
-    if (restorationInFlight) {
-      setArmStatus("failed");
-      return;
-    }
-    void scheduleRetry(paths, sessionID, client, classification.message, predecessor);
   });
   armChild.on("error", (error) => {
     if (settled) return;

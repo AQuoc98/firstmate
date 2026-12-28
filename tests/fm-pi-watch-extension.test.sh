@@ -5767,6 +5767,63 @@ EOF
   pass "OpenCode watcher plugin starts one successor before wake prompt delivery settles"
 }
 
+test_opencode_overlapping_wake_keeps_supervision() {
+  local plugin repo home log stop out status
+  plugin="$ROOT/.opencode/plugins/fm-primary-watch-arm.js"
+  repo="$TMP_ROOT/opencode-overlap-root"
+  home="$TMP_ROOT/opencode-overlap-home"
+  log="$TMP_ROOT/opencode-overlap.log"
+  stop="$TMP_ROOT/opencode-overlap.stop"
+  mkdir -p "$repo/bin" "$home/state" "$home/config"
+  git init -q "$repo"
+  : > "$repo/AGENTS.md"
+  cp "$ROOT/bin/fm-supervision-lib.sh" "$repo/bin/fm-supervision-lib.sh"
+  : > "$home/state/task.meta"
+  cat > "$repo/bin/fm-watch-arm.sh" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --handling-delivered ]; then exit 0; fi
+printf 'arm=%s\n' "$$" >> "$FM_ARM_LOG"
+count=$(wc -l < "$FM_ARM_LOG" | tr -d '[:space:]')
+printf 'watcher: started pid=%s (beacon fresh)\n' "$$"
+if [ "$count" -le 2 ]; then
+  [ "$count" -ne 2 ] || sleep 0.3
+  printf 'signal: completion-%s\n' "$count"
+  exit 0
+fi
+trap 'exit 0' TERM INT
+while [ ! -e "$FM_STOP_FILE" ] && [ -e "$0" ]; do sleep 0.02; done
+SH
+  chmod +x "$repo/bin/fm-watch-arm.sh"
+  out=$(PLUGIN="$plugin" WORKTREE="$repo" FM_HOME="$home" FM_ARM_LOG="$log" FM_STOP_FILE="$stop" node 2>&1 <<'EOF'
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+const mod = await import(pathToFileURL(process.env.PLUGIN).href);
+let release;
+const blocked = new Promise((resolve) => { release = resolve; });
+const prompts = [];
+const client = { session: { promptAsync: async (request) => { prompts.push(JSON.stringify(request)); await blocked; } } };
+const hooks = await mod.FmPrimaryWatchArm({ client, directory: process.env.WORKTREE, worktree: process.env.WORKTREE });
+writeFileSync(`${process.env.FM_HOME}/state/.lock`, `${process.pid}\n`);
+await hooks.event({ event: { type: "session.idle", properties: { sessionID: "session-test" } } });
+for (const end = performance.now() + Number(process.env.FM_PI_TEST_WAIT_MS); performance.now() < end;) {
+  const arms = existsSync(process.env.FM_ARM_LOG) ? readFileSync(process.env.FM_ARM_LOG, "utf8").trim().split("\n").length : 0;
+  if (arms >= 3 && prompts.length >= 2) break;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
+const arms = readFileSync(process.env.FM_ARM_LOG, "utf8").trim().split("\n").length;
+release();
+writeFileSync(process.env.FM_STOP_FILE, "stop\n");
+if (arms !== 3 || prompts.length !== 2 || !prompts.some((p) => p.includes("completion-1")) || !prompts.some((p) => p.includes("completion-2"))) {
+  throw new Error(`overlapping completions lost: arms=${arms} prompts=${JSON.stringify(prompts)}`);
+}
+EOF
+  )
+  status=$?
+  expect_code 0 "$status" "OpenCode must retain both overlapping wake prompts and a live successor: $out"
+  [ -z "$out" ] || fail "OpenCode overlap test printed output: $out"
+  pass "OpenCode preserves overlapping wake delivery and supervision"
+}
+
 # An opted-in home spawns the supervision host in the arm's place; its
 # streamed status line drives readiness and the handling handoff, and a
 # handed-back wake is delivered with every host line and the away note.
@@ -6682,6 +6739,7 @@ test_opencode_primary_watch_plugin_sources_effective_config
 test_opencode_primary_watch_plugin_requires_session_lock
 test_opencode_watch_arm_coordinator_respects_primary_scope
 test_opencode_primary_watch_plugin_rearms_after_wake
+test_opencode_overlapping_wake_keeps_supervision
 test_opencode_primary_watch_plugin_runs_the_supervision_host
 test_opencode_primary_watch_plugin_runs_the_supervision_host quiet
 test_opencode_pre_ready_actionable_close_preserves_its_successor
