@@ -1981,6 +1981,92 @@ test_explicit_secondmate_harness_ignores_configured_profile_axes() {
   pass "fm-control relaunch: explicit secondmate harness resets unnamed profile axes"
 }
 
+# add_inherit_resolver <case-dir>: make fm-harness.sh primary-model and
+# primary-effort resolve inside this case, so the inheritance guard can be
+# exercised against a known inherited pair. The ps stub answers opencode for the
+# ancestry walk and delegates everything else to the real ps; sqlite3 answers the
+# one session row both resolvers read (model pair plus variant).
+add_inherit_resolver() {  # <case-dir>
+  local dir=$1 fb="$1/fakebin"
+  mkdir -p "$dir/user-home/.local/share/opencode" "$dir/home/config"
+  : > "$dir/user-home/.local/share/opencode/opencode.db"
+  cat > "$fb/ps" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *ppid=*) printf '%s\n' 1 ;;
+  *'-o comm= -p '*) printf '%s\n' opencode ;;
+  *'-o args= -p '*) printf '%s\n' opencode ;;
+  *) exec /bin/ps "$@" 2>/dev/null ;;
+esac
+SH
+  cat > "$fb/sqlite3" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' '{"providerID":"anthropic","id":"claude-opus-4-6","variant":"high"}'
+SH
+  chmod +x "$fb/ps" "$fb/sqlite3"
+}
+
+# An explicit pin against config/model-inherit or config/effort-inherit would
+# silently defeat the captain's standing preference, so the control plane must
+# refuse it while the running agent is still up. The launch owner would refuse
+# the same pin, but it is reached only AFTER the agent has been stopped, which
+# would leave the task with no agent at all.
+test_relaunch_refuses_an_inherit_pin_without_a_reason_before_stop() {
+  local dir out rc id=rl-inherit-refused
+  dir=$(new_case inherit-refused "$id")
+  add_ship_task "$dir" "$id" claude
+  add_inherit_resolver "$dir"
+  printf '%s\n' inherit > "$dir/home/config/model-inherit"
+  printf '%s\n' inherit > "$dir/home/config/effort-inherit"
+  export OPENCODE_SESSION_ID=ses_ctrl
+  out=$(run_control "$dir" "$id" relaunch --model sonnet --note "pin without a reason"); rc=$?
+  unset OPENCODE_SESSION_ID
+  expect_code 1 "$rc" "a model pin against model-inherit must be refused"$'\n'"$out"
+  assert_contains "$out" "config/model-inherit" "the refusal should name the inheritance flag"
+  assert_contains "$out" "sonnet" "the refusal should name the explicit model"
+  assert_contains "$out" "anthropic/claude-opus-4-6" "the refusal should name the inherited model"
+  assert_contains "$out" "--inherit-override" "the refusal should name the reason flag"
+  [ "$(cat "$dir/fake/command")" = claude ] \
+    || fail "the refusal must land before the running agent is stopped"
+  [ "$(meta_field "$dir" "$id" model)" = default ] \
+    || fail "a refused pin must leave the recorded model alone"
+  export OPENCODE_SESSION_ID=ses_ctrl
+  out=$(run_control "$dir" "$id" relaunch --effort xhigh --note "pin without a reason"); rc=$?
+  unset OPENCODE_SESSION_ID
+  expect_code 1 "$rc" "an effort pin against effort-inherit must be refused"$'\n'"$out"
+  assert_contains "$out" "config/effort-inherit" "the refusal should name the inheritance flag"
+  assert_contains "$out" "xhigh" "the refusal should name the explicit effort"
+  assert_contains "$out" "high" "the refusal should name the inherited effort"
+  assert_contains "$out" "--inherit-override" "the refusal should name the reason flag"
+  [ "$(cat "$dir/fake/command")" = claude ] \
+    || fail "the effort refusal must land before the running agent is stopped"
+  [ "$(meta_field "$dir" "$id" effort)" = default ] \
+    || fail "a refused pin must leave the recorded effort alone"
+  pass "fm-control relaunch: an inherit pin without a reason refuses before the agent is stopped"
+}
+
+test_relaunch_accepts_an_inherit_pin_with_a_stated_reason() {
+  local dir out rc id=rl-inherit-reason reason
+  reason='captain pinned this worker deliberately'
+  dir=$(new_case inherit-reason "$id")
+  add_ship_task "$dir" "$id" claude
+  add_inherit_resolver "$dir"
+  printf '%s\n' inherit > "$dir/home/config/model-inherit"
+  printf '%s\n' inherit > "$dir/home/config/effort-inherit"
+  export OPENCODE_SESSION_ID=ses_ctrl
+  out=$(run_control "$dir" "$id" relaunch --model sonnet --effort xhigh \
+    --inherit-override "$reason" --note "deliberate pin"); rc=$?
+  unset OPENCODE_SESSION_ID
+  expect_code 0 "$rc" "a stated reason should allow the pin to relaunch"$'\n'"$out"
+  [ "$(meta_field "$dir" "$id" model)" = sonnet ] \
+    || fail "the deliberate model pin must be published"
+  [ "$(meta_field "$dir" "$id" effort)" = xhigh ] \
+    || fail "the deliberate effort pin must be published"
+  [ "$(meta_field "$dir" "$id" inherit_override)" = "$reason" ] \
+    || fail "the stated reason must be recorded in the durable record"
+  pass "fm-control relaunch: a deliberate inherit pin with a reason relaunches and records it"
+}
+
 test_ship_relaunch_ignores_the_crew_harness_config() {
   local dir out
   dir=$(new_case crewcfg rl20)
@@ -3690,6 +3776,8 @@ test_secondmate_relaunch_refuses_an_unreadable_configured_pin_before_stop
 test_secondmate_relaunch_ignores_invalid_configured_effort_before_stop
 test_secondmate_relaunch_onto_a_crewmate_only_adapter_refuses_before_stop
 test_explicit_secondmate_harness_ignores_configured_profile_axes
+test_relaunch_refuses_an_inherit_pin_without_a_reason_before_stop
+test_relaunch_accepts_an_inherit_pin_with_a_stated_reason
 test_ship_relaunch_ignores_the_crew_harness_config
 test_spawn_relaunch_without_a_harness_reuses_the_recorded_one
 test_spawn_relaunch_of_promoted_scout_uses_the_recorded_branch
