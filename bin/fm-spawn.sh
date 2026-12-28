@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Spawn a direct report: a crewmate in a treehouse or Orca worktree, or a
 # secondmate in its isolated firstmate home.
-# Usage: fm-spawn.sh <task-id> <project-dir> --mode <no-mistakes|direct-PR|local-only> --yolo <on|off> [--branch-prefix <prefix>] [--base-branch <branch>] [--closes <issue>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--dispatch-override <reason>] [--hermes-profile <name>] [--account <entry>] [--backend <name>] [--herdr-resume-lock-wait]
-#        fm-spawn.sh <task-id> <project-dir> --scout [--base-branch <branch>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--dispatch-override <reason>] [--hermes-profile <name>] [--account <entry>] [--backend <name>] [--herdr-resume-lock-wait]
+# Usage: fm-spawn.sh <task-id> <project-dir> --mode <no-mistakes|direct-PR|local-only> --yolo <on|off> [--branch-prefix <prefix>] [--base-branch <branch>] [--closes <issue>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--dispatch-override <reason>] [--inherit-override <reason>] [--hermes-profile <name>] [--account <entry>] [--backend <name>] [--herdr-resume-lock-wait]
+#        fm-spawn.sh <task-id> <project-dir> --scout [--base-branch <branch>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--dispatch-override <reason>] [--inherit-override <reason>] [--hermes-profile <name>] [--account <entry>] [--backend <name>] [--herdr-resume-lock-wait]
 #        fm-spawn.sh <task-id> [<firstmate-home>] [--harness <name>|harness|launch-command] [--model <name>] [--effort <level>] [--backend <name>] --secondmate
 #   --mode and --yolo are this task's delivery contract, REQUIRED for every ship
 #   spawn and refused on --scout and --secondmate spawns. Firstmate resolves both
@@ -72,7 +72,7 @@
 #   first in the private launch-brief overlay, including the exact task-owned
 #   steering inbox. This never rewrites a project's instruction files or a
 #   secondmate's charter.
-#        fm-spawn.sh <task-id> --relaunch [--harness <name>] [--model <name>] [--effort <level>] [--account <entry>]
+#        fm-spawn.sh <task-id> --relaunch [--harness <name>] [--model <name>] [--effort <level>] [--inherit-override <reason>] [--account <entry>]
 #   --relaunch launches a replacement agent for an EXISTING task into that
 #   task's own recorded worktree, reusing its recorded endpoint when that
 #   endpoint still exists, instead of creating either from scratch. It is
@@ -130,6 +130,14 @@
 #   OPENCODE_CONFIG_CONTENT JSON its launch already carries (config schema
 #   re-verified on opencode 2.0.21); without a model the effort axis is recorded
 #   but omitted.
+#   When this home declares config/model-inherit or config/effort-inherit, a
+#   launch with no --model or --effort of that axis adopts the invoking
+#   primary's CURRENT value instead (docs/configuration.md owns the contract).
+#   A disagreeing explicit --model or --effort is refused rather than silently
+#   defeating that standing preference; pass --inherit-override <reason> to pin
+#   deliberately, and the reason is recorded as inherit_override= in
+#   state/<id>.meta. A raw launch command, and a secondmate (whose axes come
+#   from config/secondmate-harness), are skipped.
 #   --backend <name> is the explicit runtime session-provider backend for this
 #   exact task only (docs/configuration.md "Runtime backend" owns when that flag
 #   is authorized). Without it, the script resolves FM_BACKEND, then
@@ -1050,6 +1058,7 @@ HARNESS_ARG=
 MODEL=
 EFFORT=
 DISPATCH_OVERRIDE=
+INHERIT_OVERRIDE=
 BACKEND_ARG=
 MODE=
 YOLO=
@@ -1073,6 +1082,7 @@ CLOSES_SET=0
 TRACEPARENT_SET=0
 ACCOUNT_ARG=
 ACCOUNT_SET=0
+INHERIT_OVERRIDE_SET=0
 RELAUNCH=0
 # Opt-in only: exact-resume presentation-order lock waits instead of refusing.
 # Absent/unset keeps upstream refuse-on-contention. See header.
@@ -1101,6 +1111,10 @@ for a in "$@"; do
       EFFORT_SET=1
       ;;
     dispatch-override) DISPATCH_OVERRIDE=$a ;;
+    inherit-override)
+      INHERIT_OVERRIDE=$a
+      INHERIT_OVERRIDE_SET=1
+      ;;
     hermes-profile)
       HERMES_PROFILE=$a
       HERMES_PROFILE_SET=1
@@ -1177,6 +1191,11 @@ for a in "$@"; do
     ;;
   --dispatch-override) want_value=dispatch-override ;;
   --dispatch-override=*) DISPATCH_OVERRIDE=${a#--dispatch-override=} ;;
+  --inherit-override) want_value=inherit-override ;;
+  --inherit-override=*)
+    INHERIT_OVERRIDE=${a#--inherit-override=}
+    INHERIT_OVERRIDE_SET=1
+    ;;
   --hermes-profile) want_value=hermes-profile ;;
   --hermes-profile=*) HERMES_PROFILE=${a#--hermes-profile=}; HERMES_PROFILE_SET=1 ;;
   --backend) want_value=backend ;;
@@ -1277,6 +1296,10 @@ fi
 }
 [ "$ACCOUNT_SET" -eq 0 ] || [ -n "$ACCOUNT_ARG" ] || {
   echo "error: --account requires a non-empty value" >&2
+  exit 1
+}
+[ "$INHERIT_OVERRIDE_SET" -eq 0 ] || [ -n "$INHERIT_OVERRIDE" ] || {
+  echo "error: --inherit-override requires a non-empty reason" >&2
   exit 1
 }
 # A secondmate, local or remote, never launches on a declared account list, so
@@ -2262,6 +2285,7 @@ if [ "${#POS[@]}" -gt 0 ] && [ "${POS[0]}" != "$idpart" ] && case "$idpart" in *
   [ -z "$MODEL" ] || shared_args+=(--model "$MODEL")
   [ -z "$EFFORT" ] || shared_args+=(--effort "$EFFORT")
   [ -z "$DISPATCH_OVERRIDE" ] || shared_args+=(--dispatch-override "$DISPATCH_OVERRIDE")
+  [ -z "$INHERIT_OVERRIDE" ] || shared_args+=(--inherit-override "$INHERIT_OVERRIDE")
   [ "$HERMES_PROFILE_SET" -eq 0 ] || shared_args+=(--hermes-profile "$HERMES_PROFILE")
   [ -z "$BACKEND_ARG" ] || shared_args+=(--backend "$BACKEND_ARG")
   # One delivery contract applies to every pair in a batch, exactly like the shared
@@ -3358,12 +3382,25 @@ esac
 # validation, dispatch-profile matching, and the recorded task model all treat
 # it identically, and the config/secondmate-harness model token below defers to
 # it exactly as a flag would. Resolution is best effort: a miss prints one
-# reason line and the launch proceeds without a model, never a substitute. An
-# explicit --model always wins, and a raw launch command is skipped because a
-# raw command carries no model placeholder the resolved value could ride.
-if [ "$MODEL_SET" -eq 0 ] && [ "$RAW_LAUNCH" -eq 0 ] && [ -f "$CONFIG/model-inherit" ]; then
+# reason line and the launch proceeds without a model, never a substitute.
+# While the flag exists, an explicit --model that DISAGREES with the inherited
+# value is not a silent override: it is recorded as a conflict and refused just
+# after the dispatch block unless the caller states why with
+# --inherit-override <reason>, because the flag is a standing captain
+# preference and a bare flag would defeat it with no trace. A raw launch command
+# is skipped because a raw command carries no model placeholder the resolved
+# value could ride.
+INHERITED_MODEL=
+INHERITED_EFFORT=
+MODEL_PIN_CONFLICT=0
+EFFORT_PIN_CONFLICT=0
+if [ "$RAW_LAUNCH" -eq 0 ] && [ -f "$CONFIG/model-inherit" ]; then
   INHERITED_MODEL=$("$SCRIPT_DIR/fm-harness.sh" primary-model)
-  [ -z "$INHERITED_MODEL" ] || MODEL=$INHERITED_MODEL
+  if [ "$MODEL_SET" -eq 0 ]; then
+    [ -z "$INHERITED_MODEL" ] || MODEL=$INHERITED_MODEL
+  elif [ -n "$INHERITED_MODEL" ] && [ "$MODEL" != "$INHERITED_MODEL" ]; then
+    MODEL_PIN_CONFLICT=1
+  fi
 fi
 
 # Worker effort inheritance (config/effort-inherit): the effort twin of the
@@ -3373,15 +3410,23 @@ fi
 # --effort: dispatch-profile matching and the recorded task effort treat it
 # identically, and the secondmate effort pin below defers to it exactly as a
 # flag would. Resolution is best effort: a miss prints one reason line and the
-# launch proceeds without an effort, never a substitute. An explicit --effort
-# always wins, and a raw launch command is skipped because a raw command
-# carries no effort placeholder the resolved value could ride.
-if [ "$EFFORT_SET" -eq 0 ] && [ "$RAW_LAUNCH" -eq 0 ] && [ -f "$CONFIG/effort-inherit" ]; then
+# launch proceeds without an effort, never a substitute. While the flag exists,
+# an explicit --effort that DISAGREES with the inherited value is refused just
+# after the dispatch block unless the caller states why with
+# --inherit-override <reason>, on the same terms as the model axis. A raw launch
+# command is skipped because a raw command carries no effort placeholder the
+# resolved value could ride.
+if [ "$RAW_LAUNCH" -eq 0 ] && [ -f "$CONFIG/effort-inherit" ]; then
   INHERITED_EFFORT=$("$SCRIPT_DIR/fm-harness.sh" primary-effort)
-  [ -z "$INHERITED_EFFORT" ] || EFFORT=$INHERITED_EFFORT
+  if [ "$EFFORT_SET" -eq 0 ]; then
+    [ -z "$INHERITED_EFFORT" ] || EFFORT=$INHERITED_EFFORT
+  elif [ -n "$INHERITED_EFFORT" ] && [ "$EFFORT" != "$INHERITED_EFFORT" ]; then
+    EFFORT_PIN_CONFLICT=1
+  fi
 fi
 
 case "$DISPATCH_OVERRIDE" in *[![:print:]]*) echo 'error: --dispatch-override must be a printable reason' >&2; exit 1 ;; esac
+case "$INHERIT_OVERRIDE" in *[![:print:]]*) echo 'error: --inherit-override must be a printable reason' >&2; exit 1 ;; esac
 DISPATCH_RECORD="$DATA/$ID/dispatch-resolution.json"
 if [ "$KIND" != secondmate ] && [ "$RELAUNCH" -eq 0 ] && [ -f "$CONFIG/crew-dispatch.json" ]; then
   if [ ! -e "$DISPATCH_RECORD" ]; then
@@ -3404,6 +3449,31 @@ if [ "$KIND" != secondmate ] && [ "$RELAUNCH" -eq 0 ] && [ -f "$CONFIG/crew-disp
     echo "error: launch flags do not match the clear dispatch selection --harness $selected_harness${selected_model:+ --model $selected_model}${selected_effort:+ --effort $selected_effort} recorded in $DISPATCH_RECORD; pass those flags with no raw launch command, or record this task's override with --dispatch-override <reason>" >&2
     exit 1
   fi
+fi
+
+# A model or effort pin that disagrees with an inheritance marker is refused
+# here, before any endpoint, worktree, or record exists, unless the caller
+# states why (--inherit-override) or the value IS the clear dispatch selection's
+# own model/effort - that recorded profile is authoritative, and it is already
+# matched above. A secondmate's model and effort are a durable provisioning pin
+# re-resolved from config/secondmate-harness rather than a dispatch-time choice,
+# so this guard covers ships and scouts.
+if [ "$KIND" != secondmate ] && [ "$MODEL_PIN_CONFLICT" -eq 1 ] && [ -z "$INHERIT_OVERRIDE" ] \
+  && ! { [ "${dispatch_status:-}" = clear ] && [ -n "${selected_model:-}" ] && [ "$MODEL" = "$selected_model" ]; }; then
+  echo "error: --model $MODEL would silently defeat $CONFIG/model-inherit, which would launch the primary's current model $INHERITED_MODEL; drop --model to inherit, or state why this task is pinned with --inherit-override <reason>" >&2
+  exit 1
+fi
+if [ "$KIND" != secondmate ] && [ "$EFFORT_PIN_CONFLICT" -eq 1 ] && [ -z "$INHERIT_OVERRIDE" ] \
+  && ! { [ "${dispatch_status:-}" = clear ] && [ -n "${selected_effort:-}" ] && [ "$EFFORT" = "$selected_effort" ]; }; then
+  echo "error: --effort $EFFORT would silently defeat $CONFIG/effort-inherit, which would launch the primary's current effort $INHERITED_EFFORT; drop --effort to inherit, or state why this task is pinned with --inherit-override <reason>" >&2
+  exit 1
+fi
+# A stated reason is only recorded when it covered an actual pin, so an
+# --inherit-override passed on an ordinary inheriting launch leaves no stale
+# explanation in the task's durable record.
+INHERIT_PIN_RECORD=
+if [ -n "$INHERIT_OVERRIDE" ] && { [ "$MODEL_PIN_CONFLICT" -eq 1 ] || [ "$EFFORT_PIN_CONFLICT" -eq 1 ]; }; then
+  INHERIT_PIN_RECORD=$INHERIT_OVERRIDE
 fi
 
 # muse, gemini, devin, commandcode, polytoken, cortex, kiro, and abacusai are verified as CREWMATE/SCOUT adapters only. A secondmate is
@@ -7696,7 +7766,7 @@ SPAWN_META_PATH=$SPAWN_META_TMP
 preserve_relaunch_meta() {
   awk -F= '
     BEGIN {
-      split("window endpoint_task_id worktree project harness hermes_profile hermes_home kind mode yolo branch tasktmp base_branch upstream_consent closes forge backup_remote backup_prefix model effort opencode_version abacusai_version account account_provider omp_profile busy_gen spawn_gen approval_mode traceparent backend herdr_session herdr_workspace_id herdr_tab_id herdr_pane_id zellij_session zellij_tab_id zellij_pane_id orca_worktree_id terminal cmux_workspace_id cmux_surface_id paseo_terminal_id paseo_workspace_id rex_server rex_session_id rex_window_id rex_block_id t3_thread_id t3_project_id tern_session_id tern_tab_id tern_block_id hc_session hc_terminal home projects control_relaunch_tx polytoken_session polytoken_port polytoken_credential claude_session_id", keys, " ")
+      split("window endpoint_task_id worktree project harness hermes_profile hermes_home kind mode yolo branch tasktmp base_branch upstream_consent closes forge backup_remote backup_prefix model effort opencode_version abacusai_version account account_provider omp_profile busy_gen spawn_gen approval_mode traceparent backend herdr_session herdr_workspace_id herdr_tab_id herdr_pane_id zellij_session zellij_tab_id zellij_pane_id orca_worktree_id terminal cmux_workspace_id cmux_surface_id paseo_terminal_id paseo_workspace_id rex_server rex_session_id rex_window_id rex_block_id t3_thread_id t3_project_id tern_session_id tern_tab_id tern_block_id hc_session hc_terminal home projects control_relaunch_tx polytoken_session polytoken_port polytoken_credential claude_session_id inherit_override", keys, " ")
       for (i in keys) owned[keys[i]] = 1
     }
     !($1 in owned)
@@ -7729,6 +7799,10 @@ preserve_relaunch_meta() {
   echo "model=${MODEL:-default}"
   echo "effort=${EFFORT:-default}"
   [ -z "$DISPATCH_OVERRIDE" ] || printf 'dispatch_override=%s\n' "$DISPATCH_OVERRIDE"
+  # The stated reason a launch was allowed to pin a model or effort that
+  # disagrees with config/model-inherit or config/effort-inherit, so the
+  # deliberate deviation stays visible in the task's durable record.
+  [ -z "$INHERIT_PIN_RECORD" ] || printf 'inherit_override=%s\n' "$INHERIT_PIN_RECORD"
   # The detected OpenCode major, recorded so fm-control sends the exit key this
   # agent's TUI understands. Written only when a version was resolved, so a
   # non-opencode or undetectable task record stays byte-identical.

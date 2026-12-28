@@ -12,9 +12,11 @@
 #      never an error and never a substitution.
 #   B) The spawn integration in bin/fm-spawn.sh. With config/model-inherit
 #      present, a spawn with no explicit --model launches the worker with the
-#      resolved model and records it in the task meta; an explicit --model
-#      wins without consulting the resolver; a resolution miss prints the
-#      reason and launches without a model; without the flag nothing changes.
+#      resolved model and records it in the task meta; an explicit --model that
+#      disagrees with it is refused unless --inherit-override states why, and
+#      the stated reason is recorded; an explicit --model equal to the
+#      inherited one needs no reason; a resolution miss prints the reason and
+#      launches without a model; without the flag nothing changes.
 # The claude launches are observed through the same capturing tmux stub the
 # other spawn suites use, so no real harness runs.
 set -u
@@ -245,7 +247,7 @@ make_inherit_case() {  # <name> [<id> ...]
 # spawn with OPENCODE_SESSION_ID scrubbed ("-") or set to a fixture value, so
 # no case depends on the harness that launched this suite.
 run_inherit_spawn() {  # <session-id|-> <home> <wt> <fakebin> <launchlog> [args...]
-  local sid=$1 home=$2 wt=$3 fakebin=$4 launchlog=$5
+  local sid=$1 home=$2 wt=$3 fakebin=$4 launchlog=$5 rc=0
   shift 5
   : > "$launchlog"
   rm -f "$fakebin/../sqlite3-args"
@@ -255,8 +257,9 @@ run_inherit_spawn() {  # <session-id|-> <home> <wt> <fakebin> <launchlog> [args.
     export OPENCODE_SESSION_ID=$sid
   fi
   CLAUDE_CONFIG_DIR='' FM_FAKE_LAUNCH_LOG="$launchlog" GROK_HOME="$home/grok-home" \
-    fm_test_run_spawn "$home" "$wt" "$fakebin" "$@"
+    fm_test_run_spawn "$home" "$wt" "$fakebin" "$@" || rc=$?
   unset OPENCODE_SESSION_ID
+  return "$rc"
 }
 
 read_inherit_case() {  # <record-var>
@@ -283,24 +286,61 @@ test_spawn_with_flag_launches_the_inherited_model() {
   pass "a flagged spawn with no --model launches and records the inherited primary model"
 }
 
-test_spawn_explicit_model_wins_over_inheritance() {
-  local rec id out status launch meta
-  id=inherit-explicit
-  rec=$(make_inherit_case inherit-explicit "$id")
+test_spawn_explicit_model_without_reason_is_refused() {
+  local rec id out status
+  id=inherit-pin-refused
+  rec=$(make_inherit_case inherit-pin-refused "$id")
   read_inherit_case "$rec"
   printf '%s\n' inherit > "$HOME_DIR/config/model-inherit"
   out=$(run_inherit_spawn ses_abc "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" \
     "$id" "$PROJ_DIR" --mode no-mistakes --yolo off --model sonnet)
   status=$?
-  expect_code 0 "$status" "spawn with explicit --model should succeed"$'\n'"$out"
+  expect_code 1 "$status" "an explicit --model against model-inherit must be refused without a reason"$'\n'"$out"
+  assert_contains "$out" "config/model-inherit" "the refusal should name the inheritance flag"
+  assert_contains "$out" "sonnet" "the refusal should name the explicit model that was passed"
+  assert_contains "$out" "$FIXTURE_MODEL" "the refusal should name the inherited model it would have used"
+  assert_contains "$out" "--inherit-override" "the refusal should name the reason flag"
+  [ ! -s "$LAUNCH_LOG" ] || fail "a refused pin must not launch anything"
+  [ ! -f "$HOME_DIR/state/$id.meta" ] || fail "a refused pin must not write task metadata"
+  pass "an explicit --model against model-inherit is refused and names both models"
+}
+
+test_spawn_explicit_model_with_reason_pins_and_records_it() {
+  local rec id out status launch meta reason
+  id=inherit-pin-reason
+  reason='captain pinned sonnet for this compatibility task'
+  rec=$(make_inherit_case inherit-pin-reason "$id")
+  read_inherit_case "$rec"
+  printf '%s\n' inherit > "$HOME_DIR/config/model-inherit"
+  out=$(run_inherit_spawn ses_abc "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" \
+    "$id" "$PROJ_DIR" --mode no-mistakes --yolo off --model sonnet --inherit-override "$reason")
+  status=$?
+  expect_code 0 "$status" "an explicit --model with a stated reason should launch"$'\n'"$out"
   launch=$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")
-  assert_contains "$launch" "--model 'sonnet'" "the explicit model should reach the launch"
+  assert_contains "$launch" "--model 'sonnet'" "the deliberate pin should reach the launch"
   assert_not_contains "$launch" "$FIXTURE_MODEL" "the inherited model must not appear"
   meta="$HOME_DIR/state/$id.meta"
-  assert_grep "model=sonnet" "$meta" "the task meta should record the explicit model"
-  [ ! -f "$CASE_DIR/fake/../sqlite3-args" ] \
-    || fail "an explicit --model must not consult the resolver at all"
-  pass "an explicit --model wins over the inherit flag without consulting the resolver"
+  assert_grep "model=sonnet" "$meta" "the task meta should record the deliberate pin"
+  assert_grep "inherit_override=$reason" "$meta" "the task meta should record the stated reason"
+  pass "a deliberate --model pin with --inherit-override launches and records its reason"
+}
+
+test_spawn_explicit_inherited_model_needs_no_reason() {
+  local rec id out status launch meta
+  id=inherit-same
+  rec=$(make_inherit_case inherit-same "$id")
+  read_inherit_case "$rec"
+  printf '%s\n' inherit > "$HOME_DIR/config/model-inherit"
+  out=$(run_inherit_spawn ses_abc "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" \
+    "$id" "$PROJ_DIR" --mode no-mistakes --yolo off --model "$FIXTURE_MODEL")
+  status=$?
+  expect_code 0 "$status" "an explicit model equal to the inherited one needs no reason"$'\n'"$out"
+  launch=$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")
+  assert_contains "$launch" "--model '$FIXTURE_MODEL'" "the matching model should reach the launch"
+  meta="$HOME_DIR/state/$id.meta"
+  assert_grep "model=$FIXTURE_MODEL" "$meta" "the task meta should record the model"
+  assert_no_grep "inherit_override=" "$meta" "a matching value is not a pin and needs no recorded reason"
+  pass "an explicit model equal to the inherited one launches without a reason"
 }
 
 test_spawn_unresolved_model_notices_and_launches_without_one() {
@@ -349,7 +389,9 @@ fm_test_run \
   test_resolver_unreadable_record_prints_one_reason \
   test_resolver_empty_row_prints_one_reason \
   test_spawn_with_flag_launches_the_inherited_model \
-  test_spawn_explicit_model_wins_over_inheritance \
+  test_spawn_explicit_model_without_reason_is_refused \
+  test_spawn_explicit_model_with_reason_pins_and_records_it \
+  test_spawn_explicit_inherited_model_needs_no_reason \
   test_spawn_unresolved_model_notices_and_launches_without_one \
   test_spawn_without_flag_keeps_the_default_launch
 

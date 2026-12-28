@@ -13,8 +13,10 @@
 #   B) The spawn integration in bin/fm-spawn.sh. With config/effort-inherit
 #      present, a spawn with no explicit --effort launches the worker with the
 #      resolved effort and records it in the task meta; an explicit --effort
-#      wins without consulting the resolver; a resolution miss prints the
-#      reason and launches without an effort; without the flag nothing changes.
+#      that disagrees with it is refused unless --inherit-override states why,
+#      and the stated reason is recorded; an explicit --effort equal to the
+#      inherited one needs no reason; a resolution miss prints the reason and
+#      launches without an effort; without the flag nothing changes.
 # The claude launches are observed through the same capturing tmux stub the
 # other spawn suites use, so no real harness runs.
 set -u
@@ -281,7 +283,7 @@ make_inherit_case() {  # <name> [<id> ...]
 # spawn with OPENCODE_SESSION_ID scrubbed ("-") or set to a fixture value, so
 # no case depends on the harness that launched this suite.
 run_inherit_spawn() {  # <session-id|-> <home> <wt> <fakebin> <launchlog> [args...]
-  local sid=$1 home=$2 wt=$3 fakebin=$4 launchlog=$5
+  local sid=$1 home=$2 wt=$3 fakebin=$4 launchlog=$5 rc=0
   shift 5
   : > "$launchlog"
   rm -f "$fakebin/../sqlite3-args"
@@ -291,8 +293,9 @@ run_inherit_spawn() {  # <session-id|-> <home> <wt> <fakebin> <launchlog> [args.
     export OPENCODE_SESSION_ID=$sid
   fi
   CLAUDE_CONFIG_DIR='' FM_FAKE_LAUNCH_LOG="$launchlog" GROK_HOME="$home/grok-home" \
-    fm_test_run_spawn "$home" "$wt" "$fakebin" "$@"
+    fm_test_run_spawn "$home" "$wt" "$fakebin" "$@" || rc=$?
   unset OPENCODE_SESSION_ID
+  return "$rc"
 }
 
 read_inherit_case() {  # <record-var>
@@ -319,24 +322,61 @@ test_spawn_with_flag_launches_the_inherited_effort() {
   pass "a flagged spawn with no --effort launches and records the inherited primary effort"
 }
 
-test_spawn_explicit_effort_wins_over_inheritance() {
-  local rec id out status launch meta
-  id=inherit-explicit
-  rec=$(make_inherit_case inherit-explicit "$id")
+test_spawn_explicit_effort_without_reason_is_refused() {
+  local rec id out status
+  id=inherit-pin-refused
+  rec=$(make_inherit_case inherit-pin-refused "$id")
   read_inherit_case "$rec"
   printf '%s\n' inherit > "$HOME_DIR/config/effort-inherit"
   out=$(run_inherit_spawn ses_abc "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" \
     "$id" "$PROJ_DIR" --mode no-mistakes --yolo off --effort xhigh)
   status=$?
-  expect_code 0 "$status" "spawn with explicit --effort should succeed"$'\n'"$out"
+  expect_code 1 "$status" "an explicit --effort against effort-inherit must be refused without a reason"$'\n'"$out"
+  assert_contains "$out" "config/effort-inherit" "the refusal should name the inheritance flag"
+  assert_contains "$out" "xhigh" "the refusal should name the explicit effort that was passed"
+  assert_contains "$out" "high" "the refusal should name the inherited effort it would have used"
+  assert_contains "$out" "--inherit-override" "the refusal should name the reason flag"
+  [ ! -s "$LAUNCH_LOG" ] || fail "a refused pin must not launch anything"
+  [ ! -f "$HOME_DIR/state/$id.meta" ] || fail "a refused pin must not write task metadata"
+  pass "an explicit --effort against effort-inherit is refused and names both efforts"
+}
+
+test_spawn_explicit_effort_with_reason_pins_and_records_it() {
+  local rec id out status launch meta reason
+  id=inherit-pin-reason
+  reason='captain pinned xhigh for this deep-debug task'
+  rec=$(make_inherit_case inherit-pin-reason "$id")
+  read_inherit_case "$rec"
+  printf '%s\n' inherit > "$HOME_DIR/config/effort-inherit"
+  out=$(run_inherit_spawn ses_abc "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" \
+    "$id" "$PROJ_DIR" --mode no-mistakes --yolo off --effort xhigh --inherit-override "$reason")
+  status=$?
+  expect_code 0 "$status" "an explicit --effort with a stated reason should launch"$'\n'"$out"
   launch=$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")
-  assert_contains "$launch" "--effort 'xhigh'" "the explicit effort should reach the launch"
+  assert_contains "$launch" "--effort 'xhigh'" "the deliberate pin should reach the launch"
   assert_not_contains "$launch" "--effort 'high'" "the inherited effort must not appear"
   meta="$HOME_DIR/state/$id.meta"
-  assert_grep "effort=xhigh" "$meta" "the task meta should record the explicit effort"
-  [ ! -f "$CASE_DIR/fake/../sqlite3-args" ] \
-    || fail "an explicit --effort must not consult the resolver at all"
-  pass "an explicit --effort wins over the inherit flag without consulting the resolver"
+  assert_grep "effort=xhigh" "$meta" "the task meta should record the deliberate pin"
+  assert_grep "inherit_override=$reason" "$meta" "the task meta should record the stated reason"
+  pass "a deliberate --effort pin with --inherit-override launches and records its reason"
+}
+
+test_spawn_explicit_inherited_effort_needs_no_reason() {
+  local rec id out status launch meta
+  id=inherit-same
+  rec=$(make_inherit_case inherit-same "$id")
+  read_inherit_case "$rec"
+  printf '%s\n' inherit > "$HOME_DIR/config/effort-inherit"
+  out=$(run_inherit_spawn ses_abc "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" \
+    "$id" "$PROJ_DIR" --mode no-mistakes --yolo off --effort high)
+  status=$?
+  expect_code 0 "$status" "an explicit effort equal to the inherited one needs no reason"$'\n'"$out"
+  launch=$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")
+  assert_contains "$launch" "--effort 'high'" "the matching effort should reach the launch"
+  meta="$HOME_DIR/state/$id.meta"
+  assert_grep "effort=high" "$meta" "the task meta should record the effort"
+  assert_no_grep "inherit_override=" "$meta" "a matching value is not a pin and needs no recorded reason"
+  pass "an explicit effort equal to the inherited one launches without a reason"
 }
 
 test_spawn_unresolved_effort_notices_and_launches_without_one() {
@@ -404,7 +444,9 @@ fm_test_run \
   test_resolver_no_variant_field_prints_one_reason \
   test_resolver_unmappable_variant_prints_one_reason \
   test_spawn_with_flag_launches_the_inherited_effort \
-  test_spawn_explicit_effort_wins_over_inheritance \
+  test_spawn_explicit_effort_without_reason_is_refused \
+  test_spawn_explicit_effort_with_reason_pins_and_records_it \
+  test_spawn_explicit_inherited_effort_needs_no_reason \
   test_spawn_unresolved_effort_notices_and_launches_without_one \
   test_spawn_without_flag_keeps_the_default_launch \
   test_spawn_raw_launch_skips_inheritance

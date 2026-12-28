@@ -6,6 +6,7 @@
 #        fm-control.sh <task-id> exit
 #        fm-control.sh <task-id> relaunch [--harness <name>] [--model <name>]
 #                                         [--effort <level>] [--account <entry>]
+#                                         [--inherit-override <reason>]
 #                                         (--note <text> | --note-file <path>)
 #        --discard-composer (exit and relaunch) deletes text proven pending
 #                           in the agent's composer before the exit command
@@ -82,7 +83,15 @@
 #              a tmux `missing` cannot be proven absent from a task record, so
 #              it refuses.
 #              An explicit `default` model or effort clears that
-#              axis for the replacement. With no explicit axis, a secondmate
+#              axis for the replacement. When this home declares
+#              config/model-inherit or config/effort-inherit, an explicit axis
+#              that DISAGREES with the primary's current value is refused
+#              BEFORE the running agent stops, unless
+#              --inherit-override <reason> states why this task is pinned
+#              (docs/configuration.md owns the contract); the reason is
+#              recorded as inherit_override= in the task's metadata. A model
+#              or effort equal to the inherited value relaunches without a
+#              reason. With no explicit axis, a secondmate
 #              re-resolves its durable config/secondmate-harness pin (harness
 #              plus its optional model and effort tokens) exactly as any other
 #              respawn does, while a ship or scout keeps the exact adapter
@@ -285,10 +294,12 @@ NEW_HARNESS=
 NEW_MODEL=
 NEW_EFFORT=
 NEW_ACCOUNT=
+NEW_INHERIT_OVERRIDE=
 HARNESS_SET=0
 MODEL_SET=0
 EFFORT_SET=0
 ACCOUNT_SET=0
+INHERIT_OVERRIDE_SET=0
 NOTE=
 NOTE_SET=0
 DISCARD_COMPOSER=0
@@ -303,6 +314,7 @@ for control_arg in "$@"; do
       model) NEW_MODEL=$control_arg; MODEL_SET=1 ;;
       effort) NEW_EFFORT=$control_arg; EFFORT_SET=1 ;;
       account) NEW_ACCOUNT=$control_arg; ACCOUNT_SET=1 ;;
+      inherit_override) NEW_INHERIT_OVERRIDE=$control_arg; INHERIT_OVERRIDE_SET=1 ;;
       note) NOTE=$control_arg; NOTE_SET=1 ;;
       note_file)
         [ -f "$control_arg" ] || die "--note-file '$control_arg' is not a readable file"
@@ -322,6 +334,8 @@ for control_arg in "$@"; do
     --effort=*) NEW_EFFORT=${control_arg#--effort=}; EFFORT_SET=1 ;;
     --account) control_want_value=account ;;
     --account=*) NEW_ACCOUNT=${control_arg#--account=}; ACCOUNT_SET=1 ;;
+    --inherit-override) control_want_value=inherit_override ;;
+    --inherit-override=*) NEW_INHERIT_OVERRIDE=${control_arg#--inherit-override=}; INHERIT_OVERRIDE_SET=1 ;;
     --note) control_want_value=note ;;
     --note=*) NOTE=${control_arg#--note=}; NOTE_SET=1 ;;
     --discard-composer) DISCARD_COMPOSER=1 ;;
@@ -340,10 +354,12 @@ if [ -n "$control_want_value" ]; then
 fi
 
 if [ "$VERB" != relaunch ]; then
-  [ "$HARNESS_SET" = 0 ] && [ "$MODEL_SET" = 0 ] && [ "$EFFORT_SET" = 0 ] && [ "$ACCOUNT_SET" = 0 ] && [ "$NOTE_SET" = 0 ] \
-    || die "--harness, --model, --effort, --account, and --note apply to 'relaunch' only"
+  [ "$HARNESS_SET" = 0 ] && [ "$MODEL_SET" = 0 ] && [ "$EFFORT_SET" = 0 ] && [ "$ACCOUNT_SET" = 0 ] && [ "$NOTE_SET" = 0 ] && [ "$INHERIT_OVERRIDE_SET" = 0 ] \
+    || die "--harness, --model, --effort, --account, --inherit-override, and --note apply to 'relaunch' only"
 fi
 [ "$ACCOUNT_SET" = 0 ] || [ -n "$NEW_ACCOUNT" ] || die "--account requires a non-empty value"
+[ "$INHERIT_OVERRIDE_SET" = 0 ] || [ -n "$NEW_INHERIT_OVERRIDE" ] || die "--inherit-override requires a non-empty reason"
+case "$NEW_INHERIT_OVERRIDE" in *[![:print:]]*) die "--inherit-override must be a printable reason" ;; esac
 [ "$DISCARD_COMPOSER" = 0 ] || [ "$VERB" != interrupt ] \
   || die "--discard-composer applies to 'exit' and 'relaunch' only"
 [ "$HARNESS_SET" = 0 ] || [ -n "$NEW_HARNESS" ] || die "--harness requires a non-empty value"
@@ -1199,16 +1215,34 @@ resolve_relaunch_profile() {
   # A model or effort chosen for the previous harness does not transfer to a
   # different one, so an explicit harness change resets both axes unless the
   # caller names them too.
+  #
+  # Worker model inheritance (config/model-inherit): the primary's current
+  # session model is resolved fresh at every relaunch - the recorded model is
+  # never reused, and a resolution miss leaves the default rather than
+  # substituting the pin or the prior model. The resolver prints its own
+  # one-line reason on a miss. The inherited value is resolved even when an
+  # explicit --model was passed, because a disagreement is a pin against the
+  # home's standing preference and is refused below, before the running agent
+  # stops. A secondmate's axes are a durable provisioning pin re-resolved from
+  # config/secondmate-harness, so they inherit as before and are never treated
+  # as a pin conflict.
+  INHERITED_MODEL=
+  MODEL_PIN_CONFLICT=0
+  MODEL_INHERIT_MARKER=0
+  if [ -f "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/model-inherit" ]; then
+    MODEL_INHERIT_MARKER=1
+    INHERITED_MODEL=$("$SCRIPT_DIR/fm-harness.sh" primary-model)
+  fi
   if [ "$MODEL_SET" = 1 ]; then
     TARGET_MODEL=$NEW_MODEL
-  elif [ -f "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/model-inherit" ]; then
-    # Worker model inheritance (config/model-inherit): the primary's current
-    # session model is resolved fresh at every relaunch - the recorded model is
-    # never reused, and a resolution miss leaves the default rather than
-    # substituting the pin or the prior model. The resolver prints its own
-    # one-line reason on a miss.
-    TARGET_MODEL=$("$SCRIPT_DIR/fm-harness.sh" primary-model)
-    [ -n "$TARGET_MODEL" ] || TARGET_MODEL=default
+    # An explicit `default` clears the axis rather than pinning it, so it is
+    # omitted from the launch and the replacement inherits as usual.
+    if [ "$KIND" != secondmate ] && [ -n "$INHERITED_MODEL" ] && [ -n "$NEW_MODEL" ] \
+       && [ "$NEW_MODEL" != default ] && [ "$NEW_MODEL" != "$INHERITED_MODEL" ]; then
+      MODEL_PIN_CONFLICT=1
+    fi
+  elif [ "$MODEL_INHERIT_MARKER" = 1 ]; then
+    TARGET_MODEL=${INHERITED_MODEL:-default}
   elif [ "$HARNESS_SET" = 0 ] && [ -n "$CONFIG_HARNESS" ]; then
     TARGET_MODEL=${CONFIG_MODEL:-default}
   elif [ "$TARGET_HARNESS" = "$PRIOR_HARNESS" ]; then
@@ -1216,22 +1250,43 @@ resolve_relaunch_profile() {
   else
     TARGET_MODEL=default
   fi
+  # Worker effort inheritance (config/effort-inherit): the effort twin of the
+  # model block above, resolved on the same terms for the same reason.
+  INHERITED_EFFORT=
+  EFFORT_PIN_CONFLICT=0
+  EFFORT_INHERIT_MARKER=0
+  if [ -f "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/effort-inherit" ]; then
+    EFFORT_INHERIT_MARKER=1
+    INHERITED_EFFORT=$("$SCRIPT_DIR/fm-harness.sh" primary-effort)
+  fi
   if [ "$EFFORT_SET" = 1 ]; then
     TARGET_EFFORT=$NEW_EFFORT
-  elif [ -f "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/effort-inherit" ]; then
-    # Worker effort inheritance (config/effort-inherit): the primary's current
-    # session effort is resolved fresh at every relaunch - the recorded effort
-    # is never reused, and a resolution miss leaves the default rather than
-    # substituting the pin or the prior effort. The resolver prints its own
-    # one-line reason on a miss.
-    TARGET_EFFORT=$("$SCRIPT_DIR/fm-harness.sh" primary-effort)
-    [ -n "$TARGET_EFFORT" ] || TARGET_EFFORT=default
+    if [ "$KIND" != secondmate ] && [ -n "$INHERITED_EFFORT" ] && [ -n "$NEW_EFFORT" ] \
+       && [ "$NEW_EFFORT" != default ] && [ "$NEW_EFFORT" != "$INHERITED_EFFORT" ]; then
+      EFFORT_PIN_CONFLICT=1
+    fi
+  elif [ "$EFFORT_INHERIT_MARKER" = 1 ]; then
+    TARGET_EFFORT=${INHERITED_EFFORT:-default}
   elif [ "$HARNESS_SET" = 0 ] && [ -n "$CONFIG_HARNESS" ]; then
     TARGET_EFFORT=${CONFIG_EFFORT:-default}
   elif [ "$TARGET_HARNESS" = "$PRIOR_HARNESS" ]; then
     TARGET_EFFORT=$PRIOR_EFFORT
   else
     TARGET_EFFORT=default
+  fi
+  # An explicit axis that disagrees with an inheritance marker stops the
+  # relaunch HERE, while the running agent is still alive, rather than after
+  # the old agent has been exited for a launch the launch owner would refuse.
+  INHERIT_PIN_RECORD=
+  if [ "$MODEL_PIN_CONFLICT" = 1 ] && [ "$INHERIT_OVERRIDE_SET" = 0 ]; then
+    die "--model $TARGET_MODEL would silently defeat ${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/model-inherit, which would relaunch with the primary's current model $INHERITED_MODEL; drop --model to inherit, or state why this task is pinned with --inherit-override <reason>"
+  fi
+  if [ "$EFFORT_PIN_CONFLICT" = 1 ] && [ "$INHERIT_OVERRIDE_SET" = 0 ]; then
+    die "--effort $TARGET_EFFORT would silently defeat ${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/effort-inherit, which would relaunch with the primary's current effort $INHERITED_EFFORT; drop --effort to inherit, or state why this task is pinned with --inherit-override <reason>"
+  fi
+  if [ "$INHERIT_OVERRIDE_SET" = 1 ] \
+     && { [ "$MODEL_PIN_CONFLICT" = 1 ] || [ "$EFFORT_PIN_CONFLICT" = 1 ]; }; then
+    INHERIT_PIN_RECORD=$NEW_INHERIT_OVERRIDE
   fi
   if [ "$TARGET_EFFORT" = ultra ]; then
     "$SCRIPT_DIR/fm-harness.sh" validate-native-effort "$TARGET_HARNESS" "$TARGET_MODEL" "$TARGET_EFFORT" || return 1
@@ -1443,6 +1498,7 @@ do_relaunch() {
   [ "$TARGET_MODEL" = default ] || spawn_args+=(--model "$TARGET_MODEL")
   [ "$TARGET_EFFORT" = default ] || spawn_args+=(--effort "$TARGET_EFFORT")
   [ -z "$TARGET_ACCOUNT" ] || spawn_args+=(--account "$TARGET_ACCOUNT")
+  [ -z "${INHERIT_PIN_RECORD:-}" ] || spawn_args+=(--inherit-override "$INHERIT_PIN_RECORD")
   if FM_CONTROL_RELAUNCH_TX="$RELAUNCH_TX" \
       "$SCRIPT_DIR/fm-spawn.sh" "${spawn_args[@]}" >/dev/null; then
     RELAUNCH_META_PUBLISHED=1
