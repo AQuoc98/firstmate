@@ -3210,17 +3210,42 @@ fm_wake_actor_pending_count() {  # <actor> [<rows-file> <owner-file>]
   printf '%s\n' "$count"
 }
 
-# The session-lock identity a main presentation is bound to: line 1 of
-# state/.lock (the owning session's anchor pid) and the trusted session id in
-# state/.lock-session (see bin/fm-lock.sh). A new session rewrites one or both,
-# including a /clear that keeps the process but drops the conversation, so a
-# stamp written by an earlier session no longer matches. An absent file reads
-# as empty on both sides of the comparison.
+# The conversation id a presentation-only binding may use when the primary
+# harness publishes one into each tool shell. OpenCode exports
+# OPENCODE_SESSION_ID and mints a new one on /clear while the terminal process -
+# and so the anchor pid in line 1 of state/.lock - stays alive. It is
+# deliberately NOT a session-lock identity: lock ownership, stale-lock
+# recovery, re-anchoring, leases, and rewake re-keying all assume line 1 is the
+# harness anchor process, which a conversation id does not identify. A missing
+# or unusable value reads as no id, leaving the stamp exactly as before.
+fm_wake_main_presentation_conversation_id() {
+  local id=${OPENCODE_SESSION_ID:-}
+  [ -n "$id" ] || return 1
+  case "$id" in *$'\n'*|*$'\r'*) return 1 ;; esac
+  printf '%s\n' "$id"
+}
+
+# The session identity a main presentation is bound to: line 1 of state/.lock
+# (the owning session's anchor pid), the trusted session id in
+# state/.lock-session (see bin/fm-lock.sh), and, when the harness publishes one,
+# a presentation-only conversation id (fm_wake_main_presentation_conversation_id
+# above). A new session rewrites one or more of these, including a /clear that
+# keeps the process but drops the conversation, so a stamp written by an earlier
+# session no longer matches. An absent file reads as empty on both sides of the
+# comparison, and the conversation line is appended only when an id exists, so a
+# stamp written before it existed - or by a harness that publishes none - is
+# byte-identical to the one this session generates and keeps matching. Any
+# unreadable, truncated, or otherwise unrecognized recorded stamp fails the
+# whole-file comparison, which reads as a different session and re-presents
+# unacknowledged rows, never as the current one.
 fm_wake_main_session_stamp() {
-  local lock_pid='' session_id=''
+  local lock_pid='' session_id='' conversation_id=''
   [ ! -f "$STATE/.lock" ] || IFS= read -r lock_pid < "$STATE/.lock" || true
   [ ! -f "$STATE/.lock-session" ] || IFS= read -r session_id < "$STATE/.lock-session" || true
   printf 'lock=%s\nsession=%s\n' "$lock_pid" "$session_id"
+  if conversation_id=$(fm_wake_main_presentation_conversation_id); then
+    printf 'conversation=%s\n' "$conversation_id"
+  fi
 }
 
 # 0 when state/.main-presented-session holds the stamp of the current session.

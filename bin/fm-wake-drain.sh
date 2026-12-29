@@ -83,7 +83,8 @@ MAIN_ROWS_FILE="$STATE/.main-eligible-rows"
 # above is written before presentation, so only this record proves main saw them.
 MAIN_PRESENTED_FILE="$STATE/.main-presented-rows"
 # The session those rows were shown to; fm_wake_main_presented_count ignores the
-# record once the session lock names another session.
+# record once the session stamp no longer binds to the current session (anchor
+# pid, trusted lock session id, or a published conversation id).
 MAIN_PRESENTED_SESSION_FILE="$STATE/.main-presented-session"
 
 rows_file_valid() { fm_wake_grant_rows_valid "$1"; }

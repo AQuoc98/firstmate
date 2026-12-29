@@ -1881,6 +1881,105 @@ test_new_session_after_unacked_presentation_gets_the_drain_warning() {
   pass "a new session after an unacknowledged presentation gets the drain warning, and its own drain re-presents the rows"
 }
 
+# A /clear inside the same terminal process keeps the anchor pid in state/.lock
+# and publishes no trusted sidecar, so the lock-and-sidecar stamp alone cannot
+# tell the old conversation from the new one. OpenCode's per-conversation
+# OPENCODE_SESSION_ID changes on that clear, and the presentation stamp carries
+# it, so rows already shown but never acknowledged are presented again to the
+# conversation that never saw them - while the same conversation keeps its
+# acknowledgement notice. A stamp recorded before the conversation line existed
+# must fail the comparison rather than pass for the current conversation.
+test_cleared_opencode_session_represents_unacknowledged_rows() {
+  local dir state err
+  dir=$(make_case presented-rows-cleared-opencode)
+  state="$dir/state"
+  printf 'window=test:fm-x\nkind=ship\n' > "$state/x.meta"
+  printf '%s\n' 424242 > "$state/.lock"
+  append_wake "$state" check "merge-poll" "check: merge landed" || fail "check append failed"
+
+  OPENCODE_SESSION_ID=first-conversation FM_STATE_OVERRIDE="$state" "$DRAIN" \
+    > "$dir/drain.out" 2> "$dir/drain.err" || fail "drain failed: $(cat "$dir/drain.err")"
+  grep -Fq 'WAKE_ACK_REQUIRED' "$dir/drain.err" || fail "drain printed no acknowledgement command"
+
+  # Unchanged conversation id: today's behaviour, the rows await acknowledgement.
+  OPENCODE_SESSION_ID=first-conversation FM_STATE_OVERRIDE="$state" "$GUARD" 2> "$dir/guard-same.err" \
+    || fail "guard failed in the presenting conversation"
+  grep -Fq '1 presented wake row(s) await acknowledgement' "$dir/guard-same.err" \
+    || fail "the presenting conversation lost its acknowledgement reminder"
+  ! grep -Fq 'queued wakes pending - drain them' "$dir/guard-same.err" \
+    || fail "the presenting conversation was told to drain rows it was already shown"
+
+  # Same process and same lock pid, new conversation id: the record is stale.
+  OPENCODE_SESSION_ID=second-conversation FM_STATE_OVERRIDE="$state" "$GUARD" 2> "$dir/guard-cleared.err" \
+    || fail "guard failed after the conversation clear"
+  grep -Fq 'queued wakes pending - drain them' "$dir/guard-cleared.err" \
+    || fail "a conversation clear under the same lock pid lost the drain warning"
+  ! grep -Fq 'await acknowledgement' "$dir/guard-cleared.err" \
+    || fail "a cleared conversation was told to run an acknowledgement command it never saw"
+
+  err="$dir/drain-cleared.err"
+  OPENCODE_SESSION_ID=second-conversation FM_STATE_OVERRIDE="$state" "$DRAIN" \
+    > "$dir/drain-cleared.out" 2> "$err" || fail "cleared-conversation drain failed: $(cat "$err")"
+  grep -Fq "$(printf '\tcheck\tmerge-poll\t')" "$dir/drain-cleared.out" \
+    || fail "the cleared conversation's drain did not present the rows again"
+  grep -Fq 'WAKE_ACK_REQUIRED' "$err" || fail "the cleared conversation's drain printed no acknowledgement command"
+
+  # A stamp recorded before the conversation line existed is not this conversation.
+  printf 'lock=%s\nsession=\n' 424242 > "$state/.main-presented-session"
+  OPENCODE_SESSION_ID=first-conversation FM_STATE_OVERRIDE="$state" "$GUARD" 2> "$dir/guard-old-shape.err" \
+    || fail "guard failed on a pre-conversation stamp"
+  grep -Fq 'queued wakes pending - drain them' "$dir/guard-old-shape.err" \
+    || fail "an unrecognized older stamp was read as the current conversation"
+  ! grep -Fq 'await acknowledgement' "$dir/guard-old-shape.err" \
+    || fail "an unrecognized older stamp was reported as awaiting acknowledgement"
+
+  OPENCODE_SESSION_ID=first-conversation FM_STATE_OVERRIDE="$state" "$DRAIN" \
+    > "$dir/drain-rewrite.out" 2> "$dir/drain-rewrite.err" \
+    || fail "drain after the older stamp failed: $(cat "$dir/drain-rewrite.err")"
+  grep -Fq "$(printf '\tcheck\tmerge-poll\t')" "$dir/drain-rewrite.out" \
+    || fail "the drain did not re-present rows behind an unrecognized older stamp"
+  pass "a clear under the same terminal process re-presents unacknowledged rows, while an unchanged conversation keeps its notice"
+}
+
+# Claude's proven binding stays sidecar-based: with no published conversation id
+# the stamp is exactly the lock pid plus state/.lock-session, and a /clear that
+# re-keys the sidecar under the same anchor pid still reads as a new session.
+test_claude_sidecar_stamp_survives_a_clear_without_a_conversation_id() {
+  local dir state err
+  dir=$(make_case presented-rows-claude-sidecar)
+  state="$dir/state"
+  printf 'window=test:fm-x\nkind=ship\n' > "$state/x.meta"
+  printf '%s\n' 424242 > "$state/.lock"
+  printf '%s\n' first-session > "$state/.lock-session"
+  append_wake "$state" check "merge-poll" "check: merge landed" || fail "check append failed"
+
+  env -u OPENCODE_SESSION_ID FM_STATE_OVERRIDE="$state" "$DRAIN" \
+    > "$dir/drain.out" 2> "$dir/drain.err" || fail "drain failed: $(cat "$dir/drain.err")"
+  grep -Fq 'WAKE_ACK_REQUIRED' "$dir/drain.err" || fail "drain printed no acknowledgement command"
+  ! grep -Fq '^conversation=' "$state/.main-presented-session" \
+    || fail "a harness that publishes no conversation id still recorded one"
+
+  env -u OPENCODE_SESSION_ID FM_STATE_OVERRIDE="$state" "$GUARD" 2> "$dir/guard-same.err" \
+    || fail "guard failed in the same Claude session"
+  grep -Fq '1 presented wake row(s) await acknowledgement' "$dir/guard-same.err" \
+    || fail "a matching Claude sidecar lost the acknowledgement reminder"
+
+  printf '%s\n' first-session-cleared > "$state/.lock-session"
+  env -u OPENCODE_SESSION_ID FM_STATE_OVERRIDE="$state" "$GUARD" 2> "$dir/guard-cleared.err" \
+    || fail "guard failed after the Claude session clear"
+  grep -Fq 'queued wakes pending - drain them' "$dir/guard-cleared.err" \
+    || fail "a re-keyed Claude sidecar no longer reads as a new session"
+  ! grep -Fq 'await acknowledgement' "$dir/guard-cleared.err" \
+    || fail "a re-keyed Claude sidecar was reported as the session that saw the rows"
+
+  err="$dir/drain-cleared.err"
+  env -u OPENCODE_SESSION_ID FM_STATE_OVERRIDE="$state" "$DRAIN" \
+    > "$dir/drain-cleared.out" 2> "$err" || fail "cleared-session drain failed: $(cat "$err")"
+  grep -Fq "$(printf '\tcheck\tmerge-poll\t')" "$dir/drain-cleared.out" \
+    || fail "the re-keyed Claude session's drain did not present the rows again"
+  pass "Claude's sidecar-based session stamp is unchanged and still detects a clear"
+}
+
 # A resumed conversation can share the session lock of the conversation that
 # saw the WAKE_ACK_REQUIRED line, so its session stamp still matches and the
 # guard reports the rows as awaiting acknowledgement. The notice must still
@@ -4046,6 +4145,8 @@ test_branch_ack_commits_secondmate_stall_receipts
 test_main_is_never_told_to_drain_rows_only_the_branch_owns
 test_presented_rows_await_acknowledgement_not_a_drain
 test_new_session_after_unacked_presentation_gets_the_drain_warning
+test_cleared_opencode_session_represents_unacknowledged_rows
+test_claude_sidecar_stamp_survives_a_clear_without_a_conversation_id
 test_resumed_conversation_with_matching_stamp_can_re_present_the_rows
 test_claimed_but_unpresented_rows_still_earn_the_drain_warning
 test_uncountable_queue_still_raises_the_pending_alarm
