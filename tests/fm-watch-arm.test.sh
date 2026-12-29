@@ -1997,4 +1997,49 @@ test_take_over_attaches_to_a_cycle_the_named_arm_does_not_own
 test_take_over_owns_a_fresh_cycle_and_keeps_queued_work_surfacing
 test_take_over_preserves_downtime_from_watcher_self_exit
 test_take_over_confirms_a_watcher_stopped_inside_its_event_wait
+
+test_opencode_shared_service_detection_surfaces_remedy() {
+  command -v node >/dev/null 2>&1 || { printf 'skip: node not found\n'; return 0; }
+  local driver case_name dir out status
+  driver="$TMP_ROOT/shared-service-driver.mjs"
+  cat > "$driver" <<'EOF'
+import { existsSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const state = `${process.env.FM_HOME}/state`;
+writeFileSync(`${state}/.lock`, "999999\n");
+
+const prompts = [];
+const client = {
+  session: { promptAsync: async (args) => { prompts.push(args); } },
+  __ctx: { session: { prompt: async (args) => { prompts.push(args); } } },
+};
+
+const mod = await import(pathToFileURL(process.env.PLUGIN).href);
+await mod.FmPrimaryWatchArm({ client, directory: process.env.WORKTREE, worktree: process.env.WORKTREE });
+await globalThis.__firstmateOpenCodeWatchArm.ensureArmed("session-test", client);
+await new Promise((resolve) => setTimeout(resolve, 500));
+const joined = prompts.map((p) => JSON.stringify(p)).join("\n");
+if (!joined.includes("shared background service")) {
+  console.error(`expected shared-service remedy prompt; got: ${joined}`);
+  process.exit(1);
+}
+if (!joined.includes("--standalone")) {
+  console.error(`expected --standalone remedy; got: ${joined}`);
+  process.exit(1);
+}
+process.exit(0);
+EOF
+  dir=$(make_arm_decision_fixture "opencode-shared-service")
+  out=$(FM_ROOT_OVERRIDE="$dir/repo" WORKTREE="$dir/repo" FM_HOME="$dir/home" \
+    NODE_NO_WARNINGS=1 \
+    PLUGIN="$ROOT/.opencode/plugins/fm-primary-watch-arm.js" \
+    node "$driver" serve --service 2>&1)
+  status=$?
+  expect_code 0 "$status" "OpenCode shared-service detection must surface remedy: $out"
+  [ -z "$out" ] || fail "shared-service case printed output: $out"
+  pass "watch-arm: OpenCode shared-service posture surfaces an actionable remedy"
+}
+
 test_opencode_arm_plugin_decides_with_the_shared_predicate
+test_opencode_shared_service_detection_surfaces_remedy

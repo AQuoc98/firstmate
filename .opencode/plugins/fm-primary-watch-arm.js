@@ -536,10 +536,26 @@ function spawnArm(paths, sessionID, client, predecessorArmPid = "") {
   return armChild;
 }
 
+function runningUnderSharedService() {
+  const args = (process.argv || []).join(" ");
+  return /\bserve\b/.test(args) && /--service\b/.test(args) && !/--standalone\b/.test(args);
+}
+
 async function beginArm(paths, sessionID, client, predecessorArmPid) {
   if (!sessionID) return { status: "skipped", armChild: null };
   if (!(await isPrimaryRoot(paths.root, paths.home))) return { status: "not-primary", armChild: null };
-  if (!(await sessionOwnsLock(paths))) return { status: "read-only", armChild: null };
+  if (!(await sessionOwnsLock(paths))) {
+    if (runningUnderSharedService()) {
+      setArmStatus("failed");
+      surfaceFailure(
+        paths,
+        client,
+        sessionID,
+        "watcher: FAILED - OpenCode primary runs under the shared background service; relaunch the OpenCode TUI with --standalone (opencode --standalone) so plugins run in this session's environment and session-lock ancestry",
+      );
+    }
+    return { status: "read-only", armChild: null };
+  }
   if (child) return { status: "existing", armChild: child };
   if (retryTimer) return { status: "retrying", armChild: null };
   if (!shouldArm(paths)) return { status: "not-needed", armChild: null };
