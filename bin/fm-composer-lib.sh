@@ -658,17 +658,21 @@ FM_COMPOSER_IDLE_RE_DEFAULT='^Type a message\.\.\.$|^Ask anything(\.\.\.|…)|^P
 FM_COMPOSER_HINTED_IDLE_RE_DEFAULT='^ask a question or describe a task ↵$'
 
 # Opencode draws a mode/model footer line INSIDE its left-bar composer
-# ("Build · GPT-5.5 Fast OpenAI · high"). It is composer furniture, not typed
-# text, and only the run's LAST row is ever matched against it.
+# ("Build · GPT-5.5 Fast OpenAI · high"; opencode 2.5.1 adds a short qualifier
+# cell between the mode word and the separator, "Build auto · GPT-6.1 Terra
+# OpenAI · low"). It is composer furniture, not typed text, and only the run's
+# LAST row is ever matched against it.
 # The pattern stays deliberately narrow: the space after the separator is
 # required (`[[:space:]]+`, never `[[:space:]]*`), and it admits no mode word
 # beyond opencode's own Build/Plan pair, because this exemption is the one
 # path that can turn a row holding typed text into `empty`, and `empty` is the
-# verdict that authorizes typing into a live session. Widening it to admit a
-# colour that ghost stripping currently reaches (for example a differently
-# dimmed mode cell) belongs with a fresh live capture in
-# docs/verification/runtime-backends.md, not with a regex edit.
-FM_COMPOSER_LEFTBAR_FOOTER_RE_DEFAULT='^(Build|Plan)[[:space:]]+·[[:space:]]+'
+# verdict that authorizes typing into a live session. The optional qualifier is
+# at most ONE token of at most 16 characters, carrying neither whitespace nor a
+# middle dot, so prose (or a second separator) can never qualify as furniture;
+# widening past that, or to admit a colour that ghost stripping currently
+# reaches (for example a differently dimmed mode cell), belongs with a fresh
+# live capture in docs/verification/runtime-backends.md, not with a regex edit.
+FM_COMPOSER_LEFTBAR_FOOTER_RE_DEFAULT='^(Build|Plan)[[:space:]]+([^[:space:]·]{1,16}[[:space:]]+)?·[[:space:]]+'
 # Claude draws its permission-mode hint on its own row directly below the
 # composer (` ⏵⏵ bypass permissions on (shift+tab to cycle)`, ` ⏵⏵ accept edits
 # on`, ` ⏸ plan mode on`; verified live through Herdr on claude 2.1.236). The

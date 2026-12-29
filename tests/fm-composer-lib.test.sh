@@ -1185,6 +1185,67 @@ test_matrix_opencode_leftbar_status_rail() {
   pass "matrix: opencode 2.5.1's status rail reads empty; typed rows and foreign status lines stay unsafe"
 }
 
+test_matrix_opencode_leftbar_qualifier_footer() {
+  # OpenCode 2.5.1 renders a qualifier cell between the mode word and the
+  # footer separator (`Build auto · GPT-6.1 Terra OpenAI · low`), where earlier
+  # releases put the separator directly after Build/Plan. The old pattern
+  # therefore left the footer row counted as typed content, so a genuinely idle
+  # 2.5.1 composer read `pending`: fm-control.sh's exit, parking, and every
+  # steer doorbell refused, and the worker kept its slot. Reproduced live on
+  # 2026-12-29 against two idle 2.5.1 panes under Herdr; this fixture rebuilds
+  # that shape in the capture style of the same directory's status-rail
+  # fixture: two blank left-bar rows, the qualifier footer, the floor row, one
+  # blank row, then the status rail carrying a cwd token, a context counter,
+  # `ctrl+p commands`, and the quota notice.
+  local fixture screen typed out
+  fixture="$ROOT/tests/fixtures/opencode-2.5.1-status-rail/opencode-2.5.1-idle-build-auto-footer.ansi"
+  screen=$(<"$fixture")
+  assert_screen "opencode 2.5.1 qualifier footer on herdr" empty "$CAPS_STYLED" "$screen"
+  assert_screen "opencode 2.5.1 qualifier footer on zellij" empty "$CAPS_STYLED_NOID" "$screen"
+  assert_screen "opencode 2.5.1 qualifier footer on cmux/orca" empty "$CAPS_PLAIN" "$screen"
+  # A typed row above the footer keeps the composer pending.
+  typed=$(printf '%s\n' "$screen" | sed "14s/.*/  $(printf '\342\224\203')  please review the diff/")
+  assert_screen "opencode 2.5.1 typed row above the qualifier footer" pending "$CAPS_STYLED" "$typed"
+  # The exemption is position-gated: the same footer-shaped row is content when
+  # it is not the envelope's last row.
+  out=$(fm_composer_classify_screen "$CAPS_STYLED" \
+    $'transcript line\n┃  Build auto · GPT-6.1 Terra OpenAI · low\n┃')
+  [ "$out" = pending ] \
+    || fail "a qualifier footer that is not the run's last row must stay pending, got '$out'"
+  # Neither half of the shape is furniture on its own: the qualifier with no
+  # separator, the separator with no Build/Plan mode word, and a qualifier that
+  # is a full sentence all stay pending (unknown where no styling proves text).
+  out=$(fm_composer_classify_screen "$CAPS_STYLED" \
+    $'transcript line\n┃\n┃  Build auto gpt-5')
+  [ "$out" = pending ] \
+    || fail "a qualifier footer with no middle dot must stay pending, got '$out'"
+  out=$(fm_composer_classify_screen "$CAPS_PLAIN" $'transcript line\n┃\n┃  Build auto gpt-5')
+  [ "$out" = unknown ] \
+    || fail "a qualifier footer with no middle dot must stay unknown unstyled, got '$out'"
+  out=$(fm_composer_classify_screen "$CAPS_STYLED" \
+    $'transcript line\n┃\n┃  Fast auto · GPT-6.1 Terra OpenAI · low')
+  [ "$out" = pending ] \
+    || fail "a middle-dot footer with no Build/Plan mode word must stay pending, got '$out'"
+  out=$(fm_composer_classify_screen "$CAPS_STYLED" \
+    $'transcript line\n┃\n┃  Build please fix the failing tests · gpt-5')
+  [ "$out" = pending ] \
+    || fail "a footer whose qualifier is a full sentence must stay pending, got '$out'"
+  # The widening is additive, not a replacement: the exact default pattern still
+  # matches the older `Build · <model>` footer and `Plan auto · ...`.
+  for out in 'Build · GPT-5.5 Fast OpenAI · high' 'Plan auto · GPT-6.1 Terra OpenAI · low'; do
+    fm_composer_idle_matches "$out" "$FM_COMPOSER_LEFTBAR_FOOTER_RE_DEFAULT" sensitive \
+      || fail "the default footer pattern must still match '$out'"
+  done
+  # The qualifier stays ONE bounded token: a middle dot inside it, or a token
+  # long enough to carry prose, is never furniture.
+  for out in 'Build a·b · x' 'Build abcdefghijklmnopq · x'; do
+    if fm_composer_idle_matches "$out" "$FM_COMPOSER_LEFTBAR_FOOTER_RE_DEFAULT" sensitive; then
+      fail "the default footer pattern must not qualify '$out' as furniture"
+    fi
+  done
+  pass "matrix: opencode 2.5.1's qualifier footer reads empty; every half-shaped or misplaced row stays unsafe"
+}
+
 test_matrix_opencode_leftbar_abs_cwd_furniture() {
   # Real OpenCode 1.18.31 worker pane captured read-only on 2026-10-14 through
   # the tmux adapter's capture (308 columns, #{cursor_y} 62 = 14 in the 20-row
@@ -1801,6 +1862,7 @@ test_matrix_pi_dollar_status_footer_is_empty
 test_matrix_opencode_leftbar_signals
 test_matrix_opencode_leftbar_cwd_furniture
 test_matrix_opencode_leftbar_status_rail
+test_matrix_opencode_leftbar_qualifier_footer
 test_matrix_opencode_leftbar_abs_cwd_furniture
 test_matrix_grok_titled_bottom_border
 test_matrix_claude_titled_top_rule
