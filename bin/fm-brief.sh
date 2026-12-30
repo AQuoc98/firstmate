@@ -246,6 +246,10 @@ CLOSES=
 CLOSES_SET=0
 PROJECT_DIR=
 PROJECT_DIR_SET=0
+BRIEF_MODEL=
+BRIEF_MODEL_SET=0
+BRIEF_EFFORT=
+BRIEF_EFFORT_SET=0
 POS=()
 want_value=
 for a in "$@"; do
@@ -263,6 +267,8 @@ for a in "$@"; do
       upstream-consent) UPSTREAM_CONSENT=$a; UPSTREAM_CONSENT_SET=1 ;;
       closes) CLOSES=$a; CLOSES_SET=1 ;;
       project) PROJECT_DIR=$a; PROJECT_DIR_SET=1 ;;
+      model) BRIEF_MODEL=$a; BRIEF_MODEL_SET=1 ;;
+      effort) BRIEF_EFFORT=$a; BRIEF_EFFORT_SET=1 ;;
       *) echo "error: internal parser state for --$want_value" >&2; exit 1 ;;
     esac
     want_value=
@@ -291,6 +297,10 @@ for a in "$@"; do
     --closes=*) CLOSES=${a#--closes=}; CLOSES_SET=1 ;;
     --project) want_value="project" ;;
     --project=*) PROJECT_DIR=${a#--project=}; PROJECT_DIR_SET=1 ;;
+    --model) want_value=model ;;
+    --model=*) BRIEF_MODEL=${a#--model=}; BRIEF_MODEL_SET=1 ;;
+    --effort) want_value=effort ;;
+    --effort=*) BRIEF_EFFORT=${a#--effort=}; BRIEF_EFFORT_SET=1 ;;
     # yolo never reaches the worker: it is firstmate's merge authority, not a
     # brief input. Refuse it loudly so it is never silently dropped here and then
     # believed to have been recorded.
@@ -394,6 +404,18 @@ if [ "$UPSTREAM_CONSENT_SET" -eq 1 ]; then
     exit 1
   }
   UPSTREAM_CONSENT=$(fm_role_scope_norm "$UPSTREAM_CONSENT")
+fi
+# Model/effort directives are captain-named per-task overrides that survive
+# relaunch; they apply only to crewmate ship and scout briefs.
+if [ "$KIND" = secondmate ] && { [ "$BRIEF_MODEL_SET" -eq 1 ] || [ "$BRIEF_EFFORT_SET" -eq 1 ]; }; then
+  echo "error: --model and --effort apply only to ship and scout briefs; a secondmate charter resolves its runtime pin from config/secondmate-harness" >&2
+  exit 1
+fi
+if [ "$BRIEF_EFFORT_SET" -eq 1 ]; then
+  case "$BRIEF_EFFORT" in
+    low|medium|high|xhigh|max|ultra|default) ;;
+    *) echo "error: --effort must be one of low, medium, high, xhigh, max, ultra, default (got '$BRIEF_EFFORT')" >&2; exit 1 ;;
+  esac
 fi
 # Self-repository pre-gate for a publishing ship brief: detectable only when
 # --project was passed, so the check runs here only then. bin/fm-spawn.sh
@@ -740,6 +762,15 @@ Base branch: $BASE_BRANCH"
 else
   SETUP_BASE="You are in a disposable git worktree of ${REPO:-the task repository}, at a detached HEAD on a clean default branch."
 fi
+# Captain-named model/effort directives (recorded as captain-brief source)
+SETUP_MODEL=
+if [ "$BRIEF_MODEL_SET" -eq 1 ]; then
+  SETUP_MODEL="Model: $BRIEF_MODEL"
+fi
+SETUP_EFFORT=
+if [ "$BRIEF_EFFORT_SET" -eq 1 ]; then
+  SETUP_EFFORT="Effort: $BRIEF_EFFORT"
+fi
 
 if [ "$KIND" = scout ]; then
 if "$SCRIPT_DIR/fm-bootstrap.sh" lavish-compatible >/dev/null 2>&1; then
@@ -756,7 +787,9 @@ $HERDR_SECTION
 
 # Setup
 $SETUP_BASE
-This is a SCOUT task: the deliverable is a written report, not a PR.
+${SETUP_MODEL:+$SETUP_MODEL
+}${SETUP_EFFORT:+$SETUP_EFFORT
+}This is a SCOUT task: the deliverable is a written report, not a PR.
 The worktree is your laboratory - install, run, edit, and make scratch commits freely; all of it is discarded at teardown.
 The report is the only thing that survives, so anything worth keeping must be in it.
 
@@ -832,6 +865,9 @@ $HERDR_SECTION
 
 # Setup
 $SETUP_BASE
+${SETUP_MODEL:+$SETUP_MODEL
+}${SETUP_EFFORT:+$SETUP_EFFORT
+}
 
 **Verify isolation before anything else.** Run \`pwd -P\` and \`git rev-parse --show-toplevel\`; both must resolve to the disposable task worktree you were launched in, such as a treehouse pool path or an Orca-managed worktree, not the primary checkout firstmate operates from.
 The path check is authoritative: \`git rev-parse --git-dir\` and \`git rev-parse --git-common-dir\` can help inspect the repo, but they do not prove you are outside the primary checkout.

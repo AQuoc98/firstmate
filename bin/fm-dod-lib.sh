@@ -326,7 +326,30 @@ fm_base_branch_valid() {  # <base> <mode> <forge> <caller>
 fm_brief_base_branches() {  # <brief>
   awk '
     setup && sub(/^Base branch: /, "") { print; n++ }
-    { setup = /^You are in a disposable git worktree of .*, at a detached HEAD on a clean copy of its base branch\.$/ }
+    /^You are in a disposable git worktree of .*, at a detached HEAD on a clean copy of its base branch\.$/ { setup = 1 }
+    END { exit !n }
+  ' "$1"
+}
+
+# Print the Model: line from the brief's Setup section; return 1 when there is
+# none. The captain-named model directive (fm-brief.sh --model) is rendered as
+# "Model: <name>" directly after the base Setup sentence.
+fm_brief_model() {  # <brief>
+  awk '
+    setup && sub(/^Model: /, "") { print; n++ }
+    /^You are in a disposable git worktree of .*, at a detached HEAD on a clean (copy of its base branch|default branch)\.$/ { setup = 1 }
+    END { exit !n }
+  ' "$1"
+}
+
+# Print the Effort: line from the brief's Setup section; return 1 when there is
+# none. The captain-named effort directive (fm-brief.sh --effort) is rendered as
+# "Effort: <level>" directly after the Model: line (if present) or the base
+# Setup sentence.
+fm_brief_effort() {  # <brief>
+  awk '
+    setup && sub(/^Effort: /, "") { print; n++ }
+    /^You are in a disposable git worktree of .*, at a detached HEAD on a clean (copy of its base branch|default branch)\.$/ { setup = 1 }
     END { exit !n }
   ' "$1"
 }

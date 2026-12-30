@@ -1068,6 +1068,8 @@ TRACEPARENT_ARG=
 HARNESS_SET=0
 MODEL_SET=0
 EFFORT_SET=0
+BRIEF_MODEL=
+BRIEF_EFFORT=
 HERMES_PROFILE=
 HERMES_PROFILE_SET=0
 BACKEND_SET=0
@@ -3416,9 +3418,20 @@ INHERITED_MODEL=
 INHERITED_EFFORT=
 MODEL_PIN_CONFLICT=0
 EFFORT_PIN_CONFLICT=0
+
+# Captain-named model/effort from brief (source: captain-brief) - applied when
+# not explicitly set on command line. This creates a durable per-task directive
+# that overrides inheritance and survives relaunch.
+if [ "$MODEL_SET" -eq 0 ] && [ -n "$BRIEF_MODEL" ]; then
+  MODEL=$BRIEF_MODEL
+fi
+if [ "$EFFORT_SET" -eq 0 ] && [ -n "$BRIEF_EFFORT" ]; then
+  EFFORT=$BRIEF_EFFORT
+fi
+
 if [ "$RAW_LAUNCH" -eq 0 ] && [ -f "$CONFIG/model-inherit" ]; then
   INHERITED_MODEL=$("$SCRIPT_DIR/fm-harness.sh" primary-model)
-  if [ "$MODEL_SET" -eq 0 ]; then
+  if [ "$MODEL_SET" -eq 0 ] && [ -z "$BRIEF_MODEL" ]; then
     [ -z "$INHERITED_MODEL" ] || MODEL=$INHERITED_MODEL
   elif [ -n "$INHERITED_MODEL" ] && [ "$MODEL" != "$INHERITED_MODEL" ]; then
     MODEL_PIN_CONFLICT=1
@@ -3440,7 +3453,7 @@ fi
 # resolved value could ride.
 if [ "$RAW_LAUNCH" -eq 0 ] && [ -f "$CONFIG/effort-inherit" ]; then
   INHERITED_EFFORT=$("$SCRIPT_DIR/fm-harness.sh" primary-effort)
-  if [ "$EFFORT_SET" -eq 0 ]; then
+  if [ "$EFFORT_SET" -eq 0 ] && [ -z "$BRIEF_EFFORT" ]; then
     [ -z "$INHERITED_EFFORT" ] || EFFORT=$INHERITED_EFFORT
   elif [ -n "$INHERITED_EFFORT" ] && [ "$EFFORT" != "$INHERITED_EFFORT" ]; then
     EFFORT_PIN_CONFLICT=1
@@ -3458,8 +3471,8 @@ if [ "$KIND" != secondmate ] && [ "$RELAUNCH" -eq 0 ] && [ -f "$CONFIG/crew-disp
   dispatch_fields=$(jq -r --arg id "$ID" '
     select(.task == $id and (.status | IN("clear", "ambiguous", "escalate", "error", "off"))
       and (if .status == "clear" then (.profile.harness | type) == "string" and .profile.harness != "" else true end))
-    | .status, (.profile.harness // ""), (.profile.model // ""), (.profile.effort // "")' "$DISPATCH_RECORD" 2>/dev/null) || dispatch_fields=
-  { read -r dispatch_status; read -r selected_harness; read -r selected_model; read -r selected_effort; } <<<"$dispatch_fields" || true
+    | .status, (.profile.harness // ""), (.profile.model // ""), (.profile.effort // ""), (.source // "")' "$DISPATCH_RECORD" 2>/dev/null) || dispatch_fields=
+  { read -r dispatch_status; read -r selected_harness; read -r selected_model; read -r selected_effort; read -r dispatch_source; } <<<"$dispatch_fields" || true
   if [ -z "$dispatch_status" ]; then
     echo "error: malformed dispatch resolution $DISPATCH_RECORD for task $ID; rerun bin/fm-dispatch-resolve.sh $DATA/$ID/brief.md --project <name>" >&2
     exit 1
@@ -3477,16 +3490,20 @@ fi
 # here, before any endpoint, worktree, or record exists, unless the caller
 # states why (--inherit-override) or the value IS the clear dispatch selection's
 # own model/effort - that recorded profile is authoritative, and it is already
-# matched above. A secondmate's model and effort are a durable provisioning pin
-# re-resolved from config/secondmate-harness rather than a dispatch-time choice,
-# so this guard covers ships and scouts.
+# matched above. The captain-brief source also exempts the pin conflict because
+# the captain's explicit directive in the brief is authoritative. A secondmate's
+# model and effort are a durable provisioning pin re-resolved from
+# config/secondmate-harness rather than a dispatch-time choice, so this guard
+# covers ships and scouts.
 if [ "$KIND" != secondmate ] && [ "$MODEL_PIN_CONFLICT" -eq 1 ] && [ -z "$INHERIT_OVERRIDE" ] \
-  && ! { [ "${dispatch_status:-}" = clear ] && [ -n "${selected_model:-}" ] && [ "$MODEL" = "$selected_model" ]; }; then
+  && ! { [ "${dispatch_status:-}" = clear ] && [ -n "${selected_model:-}" ] && [ "$MODEL" = "$selected_model" ]; } \
+  && ! { [ "${dispatch_source:-}" = "captain-brief" ] && [ -n "${BRIEF_MODEL:-}" ] && [ "$MODEL" = "$BRIEF_MODEL" ]; }; then
   echo "error: --model $MODEL would silently defeat $CONFIG/model-inherit, which would launch the primary's current model $INHERITED_MODEL; drop --model to inherit, or state why this task is pinned with --inherit-override <reason>" >&2
   exit 1
 fi
 if [ "$KIND" != secondmate ] && [ "$EFFORT_PIN_CONFLICT" -eq 1 ] && [ -z "$INHERIT_OVERRIDE" ] \
-  && ! { [ "${dispatch_status:-}" = clear ] && [ -n "${selected_effort:-}" ] && [ "$EFFORT" = "$selected_effort" ]; }; then
+  && ! { [ "${dispatch_status:-}" = clear ] && [ -n "${selected_effort:-}" ] && [ "$EFFORT" = "$selected_effort" ]; } \
+  && ! { [ "${dispatch_source:-}" = "captain-brief" ] && [ -n "${BRIEF_EFFORT:-}" ] && [ "$EFFORT" = "$BRIEF_EFFORT" ]; }; then
   echo "error: --effort $EFFORT would silently defeat $CONFIG/effort-inherit, which would launch the primary's current effort $INHERITED_EFFORT; drop --effort to inherit, or state why this task is pinned with --inherit-override <reason>" >&2
   exit 1
 fi
@@ -4757,6 +4774,9 @@ if [ "$KIND" = ship ]; then
   BRIEF_FORGE=$(sed -n 's/^Delivery contract: mode=[^ ]*.*[[:space:]]forge=\([^ ]*\).*$/\1/p' "$BRIEF" | head -n 1)
   [ -n "$BRIEF_FORGE" ] || BRIEF_FORGE=none
   BRIEF_BRANCH=$(sed -n 's/^Ship branch: //p' "$BRIEF" | head -n 1)
+  # Captain-named model/effort from brief (source: captain-brief)
+  BRIEF_MODEL=$(sed -n 's/^Model: //p' "$BRIEF" | head -n 1)
+  BRIEF_EFFORT=$(sed -n 's/^Effort: //p' "$BRIEF" | head -n 1)
   if [ -n "$BRIEF_BRANCH" ]; then
     [ "$BRIEF_BRANCH" = "$BRANCH" ] || {
       echo "error: branch mismatch for $ID: the brief says branch=$BRIEF_BRANCH but this spawn selected branch=$BRANCH" >&2
@@ -7781,7 +7801,7 @@ SPAWN_META_PATH=$SPAWN_META_TMP
 preserve_relaunch_meta() {
   awk -F= '
     BEGIN {
-      split("window endpoint_task_id worktree project harness hermes_profile hermes_home kind mode yolo branch tasktmp base_branch upstream_consent closes forge backup_remote backup_prefix model effort opencode_version abacusai_version account account_provider omp_profile busy_gen spawn_gen approval_mode traceparent backend herdr_session herdr_workspace_id herdr_tab_id herdr_pane_id zellij_session zellij_tab_id zellij_pane_id orca_worktree_id terminal cmux_workspace_id cmux_surface_id paseo_terminal_id paseo_workspace_id rex_server rex_session_id rex_window_id rex_block_id t3_thread_id t3_project_id tern_session_id tern_tab_id tern_block_id hc_session hc_terminal home projects control_relaunch_tx polytoken_session polytoken_port polytoken_credential claude_session_id inherit_override", keys, " ")
+      split("window endpoint_task_id worktree project harness hermes_profile hermes_home kind mode yolo branch tasktmp base_branch upstream_consent closes forge backup_remote backup_prefix model effort opencode_version abacusai_version account account_provider omp_profile busy_gen spawn_gen approval_mode traceparent backend herdr_session herdr_workspace_id herdr_tab_id herdr_pane_id zellij_session zellij_tab_id zellij_pane_id orca_worktree_id terminal cmux_workspace_id cmux_surface_id paseo_terminal_id paseo_workspace_id rex_server rex_session_id rex_window_id rex_block_id t3_thread_id t3_project_id tern_session_id tern_tab_id tern_block_id hc_session hc_terminal home projects control_relaunch_tx polytoken_session polytoken_port polytoken_credential claude_session_id inherit_override model_source effort_source", keys, " ")
       for (i in keys) owned[keys[i]] = 1
     }
     !($1 in owned)
@@ -7813,6 +7833,25 @@ preserve_relaunch_meta() {
   [ -z "$EXTERNAL_BACKUP_REMOTE" ] || echo "backup_prefix=$EXTERNAL_BACKUP_PREFIX"
   echo "model=${MODEL:-default}"
   echo "effort=${EFFORT:-default}"
+  # Record the source of model/effort for relaunch reuse (captain-brief, dispatch, inherit, flag)
+  if [ -n "$BRIEF_MODEL" ] && [ "${MODEL:-}" = "$BRIEF_MODEL" ]; then
+    echo "model_source=captain-brief"
+  elif [ "${dispatch_source:-}" = "captain-brief" ] && [ -n "${selected_model:-}" ] && [ "${MODEL:-}" = "$selected_model" ]; then
+    echo "model_source=captain-brief"
+  elif [ "$MODEL_SET" -eq 1 ]; then
+    echo "model_source=flag"
+  elif [ -n "${INHERITED_MODEL:-}" ] && [ "${MODEL:-}" = "$INHERITED_MODEL" ]; then
+    echo "model_source=inherit"
+  fi
+  if [ -n "$BRIEF_EFFORT" ] && [ "${EFFORT:-}" = "$BRIEF_EFFORT" ]; then
+    echo "effort_source=captain-brief"
+  elif [ "${dispatch_source:-}" = "captain-brief" ] && [ -n "${selected_effort:-}" ] && [ "${EFFORT:-}" = "$selected_effort" ]; then
+    echo "effort_source=captain-brief"
+  elif [ "$EFFORT_SET" -eq 1 ]; then
+    echo "effort_source=flag"
+  elif [ -n "${INHERITED_EFFORT:-}" ] && [ "${EFFORT:-}" = "$INHERITED_EFFORT" ]; then
+    echo "effort_source=inherit"
+  fi
   [ -z "$DISPATCH_OVERRIDE" ] || printf 'dispatch_override=%s\n' "$DISPATCH_OVERRIDE"
   # The stated reason a launch was allowed to pin a model or effort that
   # disagrees with config/model-inherit or config/effort-inherit, so the

@@ -1160,6 +1160,8 @@ resolve_relaunch_profile() {
   PRIOR_RECORDED_HARNESS=$RECORDED_HARNESS
   PRIOR_MODEL=$(fm_meta_get "$META" model)
   PRIOR_EFFORT=$(fm_meta_get "$META" effort)
+  PRIOR_MODEL_SOURCE=$(fm_meta_get "$META" model_source)
+  PRIOR_EFFORT_SOURCE=$(fm_meta_get "$META" effort_source)
   [ -n "$PRIOR_MODEL" ] || PRIOR_MODEL=default
   [ -n "$PRIOR_EFFORT" ] || PRIOR_EFFORT=default
   if [ "$HARNESS_SET" = 0 ] \
@@ -1226,6 +1228,11 @@ resolve_relaunch_profile() {
   # stops. A secondmate's axes are a durable provisioning pin re-resolved from
   # config/secondmate-harness, so they inherit as before and are never treated
   # as a pin conflict.
+  #
+  # Captain-brief model/effort (source: captain-brief) is a durable per-task
+  # directive that survives relaunch and overrides inheritance. When the prior
+  # launch recorded a captain-brief source, we reuse that value instead of
+  # re-resolving inheritance.
   INHERITED_MODEL=
   MODEL_PIN_CONFLICT=0
   MODEL_INHERIT_MARKER=0
@@ -1241,6 +1248,10 @@ resolve_relaunch_profile() {
        && [ "$NEW_MODEL" != default ] && [ "$NEW_MODEL" != "$INHERITED_MODEL" ]; then
       MODEL_PIN_CONFLICT=1
     fi
+  elif [ "$PRIOR_MODEL_SOURCE" = "captain-brief" ] && [ "$TARGET_HARNESS" = "$PRIOR_HARNESS" ]; then
+    # Captain-named model from brief is authoritative; reuse it instead of
+    # re-resolving inheritance.
+    TARGET_MODEL=$PRIOR_MODEL
   elif [ "$MODEL_INHERIT_MARKER" = 1 ]; then
     TARGET_MODEL=${INHERITED_MODEL:-default}
   elif [ "$HARNESS_SET" = 0 ] && [ -n "$CONFIG_HARNESS" ]; then
@@ -1265,6 +1276,10 @@ resolve_relaunch_profile() {
        && [ "$NEW_EFFORT" != default ] && [ "$NEW_EFFORT" != "$INHERITED_EFFORT" ]; then
       EFFORT_PIN_CONFLICT=1
     fi
+  elif [ "$PRIOR_EFFORT_SOURCE" = "captain-brief" ] && [ "$TARGET_HARNESS" = "$PRIOR_HARNESS" ]; then
+    # Captain-named effort from brief is authoritative; reuse it instead of
+    # re-resolving inheritance.
+    TARGET_EFFORT=$PRIOR_EFFORT
   elif [ "$EFFORT_INHERIT_MARKER" = 1 ]; then
     TARGET_EFFORT=${INHERITED_EFFORT:-default}
   elif [ "$HARNESS_SET" = 0 ] && [ -n "$CONFIG_HARNESS" ]; then
@@ -1277,11 +1292,15 @@ resolve_relaunch_profile() {
   # An explicit axis that disagrees with an inheritance marker stops the
   # relaunch HERE, while the running agent is still alive, rather than after
   # the old agent has been exited for a launch the launch owner would refuse.
+  # Captain-brief source exempts the pin conflict because the captain's explicit
+  # directive in the brief is authoritative.
   INHERIT_PIN_RECORD=
-  if [ "$MODEL_PIN_CONFLICT" = 1 ] && [ "$INHERIT_OVERRIDE_SET" = 0 ]; then
+  if [ "$MODEL_PIN_CONFLICT" = 1 ] && [ "$INHERIT_OVERRIDE_SET" = 0 ] \
+     && ! [ "$PRIOR_MODEL_SOURCE" = "captain-brief" ] && [ "$TARGET_HARNESS" = "$PRIOR_HARNESS" ]; then
     die "--model $TARGET_MODEL would silently defeat ${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/model-inherit, which would relaunch with the primary's current model $INHERITED_MODEL; drop --model to inherit, or state why this task is pinned with --inherit-override <reason>"
   fi
-  if [ "$EFFORT_PIN_CONFLICT" = 1 ] && [ "$INHERIT_OVERRIDE_SET" = 0 ]; then
+  if [ "$EFFORT_PIN_CONFLICT" = 1 ] && [ "$INHERIT_OVERRIDE_SET" = 0 ] \
+     && ! [ "$PRIOR_EFFORT_SOURCE" = "captain-brief" ] && [ "$TARGET_HARNESS" = "$PRIOR_HARNESS" ]; then
     die "--effort $TARGET_EFFORT would silently defeat ${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/effort-inherit, which would relaunch with the primary's current effort $INHERITED_EFFORT; drop --effort to inherit, or state why this task is pinned with --inherit-override <reason>"
   fi
   if [ "$INHERIT_OVERRIDE_SET" = 1 ] \

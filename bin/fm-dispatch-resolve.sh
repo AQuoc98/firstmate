@@ -187,8 +187,8 @@ DEFAULT_WHEN="No listed rule applies to this task."
 die() { printf 'error: %s\n' "$1" >&2; exit 2; }
 record_task() {
   [ -n "$TASK_RECORD" ] || return 0
-  if ! { jq -cn --arg task "$TASK_ID" --arg status "$1" --argjson profile "${2:-null}" \
-      '{task: $task, status: $status, profile: $profile}' > "$TASK_RECORD.tmp.$$" \
+  if ! { jq -cn --arg task "$TASK_ID" --arg status "$1" --argjson profile "${2:-null}" --arg source "${3:-}" \
+      '{task: $task, status: $status, profile: $profile, source: $source}' > "$TASK_RECORD.tmp.$$" \
       && mv -f -- "$TASK_RECORD.tmp.$$" "$TASK_RECORD"; } 2>/dev/null; then
     rm -f -- "$TASK_RECORD.tmp.$$"
     echo "dispatch-resolve: could not write $TASK_RECORD" >&2
@@ -544,6 +544,9 @@ task_sections() {
     printf '%s\n%s\n\n' "$heading" "$(fm_brief_task_heading_body "$BRIEF" "$heading")"
   done
 }
+# Captain-named model/effort from the brief (source: captain-brief)
+BRIEF_MODEL=$(sed -n 's/^Model: //p' "$BRIEF" | head -n 1)
+BRIEF_EFFORT=$(sed -n 's/^Effort: //p' "$BRIEF" | head -n 1)
 SECTIONS=$(task_sections)
 if [ -n "$SECTIONS" ]; then
   { brief_kind; printf '%s\n' "$SECTIONS"; } > "$TASK_TEXT" || die "could not read brief: $BRIEF"
@@ -696,6 +699,7 @@ fi
 
 # ---- resolution: declared gates + quota evidence + argmax, all in jq ------------
 RESULT=$(jq -n --arg floor "$CONFIDENCE_FLOOR" --argjson lat "$LAT_MS" --arg none_criterion "$DEFAULT_WHEN" --argjson pmap "$PMAP" --argjson sq "$SQ" \
+  --arg brief_model "$BRIEF_MODEL" --arg brief_effort "$BRIEF_EFFORT" \
   --slurpfile resp "$RESP_FILE" --slurpfile rules "$RULES" --slurpfile quota "$QUOTA" --slurpfile accts "$ACCOUNTS" "$FM_QUOTA_ROW_JQ"'
   ($resp[0]) as $r | ($rules[0]) as $cfg | ($quota[0]) as $q | ($r.answers.rule) as $a |
   def profiles($v): if ($v | type) == "array" then $v elif ($v | type) == "object" then [$v] else [] end;
@@ -878,6 +882,11 @@ RESULT=$(jq -n --arg floor "$CONFIDENCE_FLOOR" --argjson lat "$LAT_MS" --arg non
         + (if ($unranked | length) > 0 then
              {unranked_note: "\($unranked | length) eligible candidate(s) unranked (\([$unranked[].provider] | unique | join(", ")))"}
            else {} end)
+        + (if $brief_model != "" or $brief_effort != "" then
+             {source: "captain-brief",
+              brief_model: (if $brief_model != "" then $brief_model else null end),
+              brief_effort: (if $brief_effort != "" then $brief_effort else null end)}
+           else {} end)
       end
     end
   end') || emit_error "resolution failed"
@@ -909,6 +918,7 @@ TEXT=$(jq -r '
 STATUS=$(jq -r '.status' <<<"$RESULT") || emit_error "status rendering failed"
 PROFILE=$(jq -c 'if .chosen then .chosen.profile | {harness, model: (.model // null), effort: (.effort // null)} else null end' <<<"$RESULT") \
   || emit_error "profile rendering failed"
-record_task "$STATUS" "$PROFILE" || emit_error "could not record the dispatch resolution"
+SOURCE=$(jq -r '.source // ""' <<<"$RESULT")
+record_task "$STATUS" "$PROFILE" "$SOURCE" || emit_error "could not record the dispatch resolution"
 printf '%s\n' "$TEXT"
 exit 0
