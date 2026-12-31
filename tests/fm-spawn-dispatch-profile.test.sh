@@ -1202,22 +1202,22 @@ test_opencode_without_effort_keeps_launch_config_unchanged() {
   pass "opencode without an effort keeps the model pin and omits variant"
 }
 
-test_opencode_emits_variant_for_openai_family_effort() {
+test_opencode_emits_low_variant_for_gpt6_luna_openai_provider() {
   local rec id out status launch
   id=profile-opencode-openai-z7c
   rec=$(make_spawn_case profile-opencode-openai opencode "$id")
   read_case_record "$rec"
 
-  out=$(run_ship_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR" --model openai/gpt-5.6-sol --effort xhigh)
+  out=$(run_ship_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$LAUNCH_LOG" "$id" "$PROJ_DIR" --model openai/gpt-6-luna --effort low)
   status=$?
   expect_code 0 "$status" "opencode spawn with an openai model and effort should succeed"
-  assert_meta_profile "$HOME_DIR/state/$id.meta" opencode openai/gpt-5.6-sol xhigh
+  assert_meta_profile "$HOME_DIR/state/$id.meta" opencode openai/gpt-6-luna low
   launch=$(fm_test_launch_unframe "$(cat "$LAUNCH_LOG")")
   assert_contains "$launch" \
-    "OPENCODE_CONFIG_CONTENT='{\"permission\":{\"*\":\"allow\"},\"model\":\"openai/gpt-5.6-sol\",\"agent\":{\"build\":{\"model\":\"openai/gpt-5.6-sol\",\"variant\":\"xhigh\"}}}' '$FAKEBIN_DIR/opencode' --standalone --prompt" \
-    "opencode launch did not write the openai family effort as the build agent's variant"
+    "OPENCODE_CONFIG_CONTENT='{\"permission\":{\"*\":\"allow\"},\"model\":\"openai/gpt-6-luna\",\"agent\":{\"build\":{\"model\":\"openai/gpt-6-luna\",\"variant\":\"low\"}}}' '$FAKEBIN_DIR/opencode' --standalone --prompt" \
+    "opencode launch did not write GPT-6 Luna and low effort as the build agent's config"
   assert_not_contains "$launch" "--model" "opencode interactive launch must not pass removed --model"
-  pass "opencode emits the variant for an effort the openai family exposes"
+  pass "opencode emits GPT-6 Luna with low effort for the openai provider"
 }
 
 test_opencode_omits_variant_when_model_family_lacks_effort() {
@@ -3077,7 +3077,7 @@ test_cursor_refuses_model_absent_from_live_catalog
 test_cursor_failed_catalog_probe_does_not_block_spawn
 test_opencode_threads_model_and_effort_variant
 test_opencode_without_effort_keeps_launch_config_unchanged
-test_opencode_emits_variant_for_openai_family_effort
+test_opencode_emits_low_variant_for_gpt6_luna_openai_provider
 test_opencode_omits_variant_when_model_family_lacks_effort
 test_opencode1_passes_model_flag_and_variant_only_config
 test_opencode1_without_effort_keeps_permission_only_config
