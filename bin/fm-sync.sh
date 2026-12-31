@@ -13,9 +13,10 @@
 # staged-index revalidation, never a blanket add of data/ and config/:
 #
 #   Allowed:
-#     - data/captain.md, data/captain-shared.md, data/learnings.md, and
-#       data/projects.md (operational rules, shared preferences, curated
-#       learnings, and the project registry limited to routing entries)
+#     - data/captain.md, data/captain-shared.md, data/learnings.md,
+#       data/memory-archive.md, and data/projects.md (operational rules,
+#       shared preferences, curated and archived learnings, and the project
+#       registry limited to routing entries)
 #     - config/** regular files (shared configuration), except the exclusions
 #       below
 #
@@ -100,7 +101,7 @@ set -euo pipefail
 FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 SYNC_GIT_DIR="$FM_ROOT/.fm-sync.git"
 SYNC_PATHS=(data config)
-SYNC_ALLOWED_DATA_FILES=(data/captain.md data/captain-shared.md data/learnings.md data/projects.md)
+SYNC_ALLOWED_DATA_FILES=(data/captain.md data/captain-shared.md data/learnings.md data/memory-archive.md data/projects.md)
 SYNC_FORBIDDEN_DATA_FILES=(data/backlog.md data/note-archive.md data/done-archive.md data/secondmates.md)
 SYNC_ABS_PATH_RE='(/Users/|/home/|/mnt/c/Users/|[A-Za-z]:\\Users\\)'
 
