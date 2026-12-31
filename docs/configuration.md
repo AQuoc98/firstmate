@@ -4368,7 +4368,7 @@ This is a captain-run tool: firstmate does not invoke it on its own initiative, 
 
 Allowed - the only paths ever staged, committed, or checked out:
 
-- `data/captain.md`, `data/captain-shared.md`, and `data/learnings.md` (operational rules, shared preferences, curated learnings).
+- `data/captain.md`, `data/captain-shared.md`, `data/learnings.md`, and `data/memory-archive.md` (operational rules, shared preferences, curated learnings, and archived memory).
 - `data/projects.md` (the project registry, limited to routing entries: name, repository route, delivery settings - no ticket or task content in entries).
 - `config/**` regular files (shared configuration), subject to the exclusions below.
 

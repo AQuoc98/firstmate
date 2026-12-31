@@ -396,6 +396,21 @@ test_tracked_forbidden_deletion_syncs_via_push() {
   pass "fm-sync.sh push: deleting tracked legacy task data syncs as a normal cleanup commit"
 }
 
+test_memory_archive_is_allowlisted() {
+  local remote="$TMP_ROOT/t20-remote.git" a="$TMP_ROOT/t20-a"
+  git init -q --bare -b main "$remote"
+  seed_machine "$a" "captain prefs A"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" init "$(remote_at "$remote")" >/dev/null ||
+    fail "setup: init failed"
+
+  printf 'durable memory\n' > "$a/data/memory-archive.md"
+  FM_ROOT_OVERRIDE="$a" bash "$SYNC" push -m "sync: allow memory archive" >/dev/null ||
+    fail "push should accept the allowlisted memory archive"
+  [ "$(git --git-dir="$remote" show main:data/memory-archive.md)" = "durable memory" ] ||
+    fail "push must sync the memory archive to the remote"
+  pass "fm-sync.sh push: allowlisted memory archive is synced"
+}
+
 test_status_shows_untracked_task_files() {
   local remote="$TMP_ROOT/t18-remote.git" a="$TMP_ROOT/t18-a"
   git init -q --bare -b main "$remote"
@@ -432,4 +447,5 @@ fm_test_run \
   test_validate_and_push_reject_manually_staged_forbidden_path \
   test_tracked_forbidden_deletion_syncs_via_push \
   test_tracked_done_archive_cleanup_preserves_local_history \
+  test_memory_archive_is_allowlisted \
   test_status_shows_untracked_task_files
